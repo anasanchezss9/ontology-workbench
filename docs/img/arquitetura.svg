@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 610" font-family="DM Sans, Helvetica, Arial, sans-serif">
+  <rect width="1000" height="610" fill="#F9F7F4"/>
+  <text x="40" y="44" font-size="22" font-weight="700" fill="#1B3139">Ontology Workbench</text>
+  <text x="40" y="68" font-size="14" fill="#5A6F77">Um app que lê o Unity Catalog, as system tables e o Genie com a identidade de quem está logado e só escreve quando a pessoa aplica.</text>
+
+  <defs>
+    <marker id="seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5A6F77"/>
+    </marker>
+    <style>
+      .no { stroke-width: 2; rx: 12; }
+      .t { font-size: 16px; font-weight: 700; fill: #1B3139; }
+      .d { font-size: 12.5px; fill: #44565C; }
+      .l { font-size: 12px; fill: #5A6F77; font-weight: 600; }
+      .linha { stroke: #5A6F77; stroke-width: 1.8; fill: none; marker-end: url(#seta); }
+      .bus { stroke: #5A6F77; stroke-width: 1.8; fill: none; }
+    </style>
+  </defs>
+
+  <text x="40" y="106" class="l">1 · QUEM USA E O APP</text>
+  <rect x="40" y="116" width="270" height="96" class="no" fill="#FFFFFF" stroke="#9AA7AB"/>
+  <text x="60" y="146" class="t">Time de dados do domínio</text>
+  <text x="60" y="168" class="d">engenharia · governança · dono</text>
+  <text x="60" y="188" class="d">escolhe o escopo, revisa e aplica</text>
+
+  <rect x="365" y="116" width="270" height="96" class="no" fill="#FFF1EC" stroke="#FF3621"/>
+  <text x="385" y="146" class="t">Databricks App</text>
+  <text x="385" y="168" class="d">FastAPI + React · 32 checks</text>
+  <text x="385" y="188" class="d">login do usuário repassado (OBO)</text>
+
+  <rect x="690" y="116" width="270" height="96" class="no" fill="#EAF1FB" stroke="#2272B4" stroke-dasharray="6 4"/>
+  <text x="710" y="146" class="t">Lakebase (opcional)</text>
+  <text x="710" y="168" class="d">histórico de scans e validações</text>
+  <text x="710" y="188" class="d">Postgres que escala a zero</text>
+
+  <path d="M310,164 L360,164" class="linha"/>
+  <text x="314" y="154" class="d">SSO</text>
+  <path d="M635,164 L685,164" class="linha"/>
+  <text x="639" y="154" class="d">SP</text>
+
+  <path d="M500,212 L500,240 M260,240 L825,240" class="bus"/>
+  <path d="M260,240 L260,262" class="linha"/>
+  <path d="M500,240 L500,262" class="linha"/>
+  <path d="M825,240 L825,262" class="linha"/>
+  <text x="512" y="232" class="d">token de quem está logado (o LLM, com o service principal do app)</text>
+
+  <text x="40" y="258" class="l">2 · O QUE O APP CHAMA</text>
+  <rect x="40" y="266" width="270" height="96" class="no" fill="#FFFFFF" stroke="#9AA7AB"/>
+  <text x="60" y="296" class="t">SQL Warehouse</text>
+  <text x="60" y="318" class="d">coleta, unicidade e órfãos</text>
+  <text x="60" y="338" class="d">gabarito e correções aplicadas</text>
+
+  <rect x="365" y="266" width="270" height="96" class="no" fill="#F3EEFA" stroke="#7B4FC9"/>
+  <text x="385" y="296" class="t">Foundation Model</text>
+  <text x="385" y="318" class="d">plano, descrições de tabela e coluna</text>
+  <text x="385" y="338" class="d">rascunho de Metric View e sinônimos</text>
+
+  <rect x="690" y="266" width="270" height="96" class="no" fill="#FDEDEB" stroke="#E0473A"/>
+  <text x="710" y="296" class="t">Genie</text>
+  <text x="710" y="318" class="d">Genie Agents do domínio (Genie API)</text>
+  <text x="710" y="338" class="d">Genie One pelo MCP gerenciado</text>
+
+  <path d="M260,362 L260,390 M500,362 L500,390 M825,362 L825,390 M260,390 L825,390" class="bus"/>
+  <path d="M320,390 L320,414" class="linha"/>
+  <path d="M742,390 L742,414" class="linha"/>
+  <text x="332" y="408" class="d">lê; escreve só quando a pessoa aplica</text>
+
+  <text x="40" y="408" class="l">3 · DE ONDE VEM O CONTEXTO</text>
+  <rect x="40" y="418" width="435" height="112" class="no" fill="#EDF6EF" stroke="#00A972"/>
+  <text x="60" y="448" class="t">Unity Catalog</text>
+  <text x="60" y="470" class="d">information_schema: tabelas, colunas, tags, PK/FK, grants</text>
+  <text x="60" y="490" class="d">máscaras, ABAC, governed tags, YAML das Metric Views</text>
+  <text x="60" y="510" class="d">Domains e Pages do Discover</text>
+
+  <rect x="525" y="418" width="435" height="112" class="no" fill="#EDF6EF" stroke="#00A972"/>
+  <text x="545" y="448" class="t">Uso e avaliação</text>
+  <text x="545" y="470" class="d">system.access.table_lineage e audit</text>
+  <text x="545" y="490" class="d">system.query.history</text>
+  <text x="545" y="510" class="d">traces do Unity Gateway: o que o Genie One usou</text>
+
+  <text x="40" y="568" class="d">O scan e as correções rodam com o token de quem abre o app: a nota é o que essa pessoa vê, que é o que o Genie vê quando ela pergunta.</text>
+  <text x="40" y="588" class="d">O service principal do app só chama o LLM, grava o histórico no Lakebase e lê as APIs sem escopo de usuário (tag policies, Discover).</text>
+</svg>

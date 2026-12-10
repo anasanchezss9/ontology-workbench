@@ -1,0 +1,97 @@
+# Databricks Asset Bundle do Ontology Workbench.
+#
+# O caminho mais simples é o instalador, que escolhe warehouse e LLM, grava o app/app.yaml e roda
+# os dois comandos abaixo:
+#   python3 instalar.py --profile <perfil>
+#
+# À mão:
+#   databricks bundle deploy -p <perfil> -t <alvo> --var warehouse_id=<id>
+#   databricks bundle run ontology_workbench -p <perfil> -t <alvo> --var warehouse_id=<id>
+
+bundle:
+  name: ontology-workbench
+
+sync:
+  exclude:
+    - docs/**
+    - frontend/**
+    - tests/**
+    - setup/**
+
+variables:
+  app_name:
+    description: Nome do Databricks App (minúsculas, números e hífen)
+    default: ontology-workbench
+  warehouse_id:
+    description: SQL warehouse usado pelo scan e pelas correções (o mesmo do app/app.yaml)
+  llm_endpoint:
+    description: Endpoint de Foundation Model para o plano e os rascunhos
+    default: databricks-claude-sonnet-4-5
+  lakebase_project:
+    description: Projeto Lakebase do histórico de scans (só no alvo com-lakebase)
+    default: ontology-workbench
+
+resources:
+  apps:
+    ontology_workbench:
+      name: ${var.app_name}
+      description: "Ontology Workbench: nota, diagnóstico e correção do ambiente para o Genie Ontology."
+      source_code_path: ./app
+      # O scan e as correções rodam com a identidade de quem abre o app (OBO).
+      user_api_scopes:
+        - sql
+        - dashboards.genie
+        - catalog.tables:read
+        - serving.serving-endpoints
+        # Genie One pelo MCP gerenciado (system.ai.genie_one_mcp) na aba Validar.
+        - ai-gateway
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: llm
+          serving_endpoint:
+            name: ${var.llm_endpoint}
+            permission: CAN_QUERY
+
+targets:
+  # Sem Lakebase: o app funciona igual e só não guarda os scans entre um acesso e outro.
+  padrao:
+    default: true
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${var.app_name}
+
+  # Com Lakebase: cria um projeto Lakebase Autoscaling (escala a zero) para o histórico de scans
+  # e de validações, e liga o app a ele.
+  com-lakebase:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${var.app_name}
+    resources:
+      postgres_projects:
+        historico:
+          project_id: ${var.lakebase_project}
+          display_name: Ontology Workbench · histórico de scans
+          pg_version: 17
+          default_endpoint_settings:
+            autoscaling_limit_min_cu: 0.5
+            autoscaling_limit_max_cu: 1
+            suspend_timeout_duration: 300s
+      apps:
+        ontology_workbench:
+          resources:
+            - name: sql-warehouse
+              sql_warehouse:
+                id: ${var.warehouse_id}
+                permission: CAN_USE
+            - name: llm
+              serving_endpoint:
+                name: ${var.llm_endpoint}
+                permission: CAN_QUERY
+            - name: lakebase
+              postgres:
+                branch: ${resources.postgres_projects.historico.name}/branches/production
+                database: ${resources.postgres_projects.historico.name}/branches/production/databases/databricks-postgres
+                permission: CAN_CONNECT_AND_CREATE

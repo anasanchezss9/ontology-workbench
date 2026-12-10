@@ -1,0 +1,53 @@
+/* Demo guiada (components/Roteiro.tsx). A cor de cada demo vem de --rot-cor; a dos passos
+   em que quem apresenta clica, de --rot-cor-escrita. */
+:root {
+  --rot-cor: var(--laranja, #f28c28);
+  --rot-cor-escrita: #fbbf24;
+  --rot-fundo: #0b1326;
+  --rot-borda: #2a3a5e;
+  --rot-suave: var(--suave, #8193b2);
+}
+
+.btn-roteiro { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--borda, #1f2c4b); background: transparent; color: #cbd5e1; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-roteiro:hover, .btn-roteiro.sel { border-color: var(--rot-cor); color: #fff; background: color-mix(in srgb, var(--rot-cor) 18%, transparent); }
+
+.rot-spot { position: fixed; z-index: 65; pointer-events: none; border-radius: 16px; transition: top .25s, left .25s, width .25s, height .25s;
+  box-shadow: 0 0 0 3px var(--rot-cor), 0 0 28px 4px color-mix(in srgb, var(--rot-cor) 40%, transparent), 0 0 0 9999px #0307129e; }
+.rot-spot.escrita { animation: rot-pulso 1.6s ease-in-out infinite;
+  box-shadow: 0 0 0 3px var(--rot-cor-escrita), 0 0 28px 4px color-mix(in srgb, var(--rot-cor-escrita) 40%, transparent), 0 0 0 9999px #0307128c; }
+@keyframes rot-pulso { 50% { box-shadow: 0 0 0 5px var(--rot-cor-escrita), 0 0 36px 8px color-mix(in srgb, var(--rot-cor-escrita) 60%, transparent), 0 0 0 9999px #0307128c; } }
+
+.rot-painel { position: fixed; z-index: 70; left: 20px; bottom: 20px; width: 390px; max-width: calc(100vw - 40px); padding: 16px 18px 14px; border-radius: 18px;
+  background: var(--rot-fundo); border: 1px solid var(--rot-borda); color: var(--texto, #e2e8f0); box-shadow: 0 20px 50px #000c; }
+.rot-painel:not(.arrastando) { transition: left .25s, top .25s; }
+.rot-arraste { margin: -16px -18px 0; padding: 4px 18px 0; border-radius: 18px 18px 0 0; cursor: grab; touch-action: none; user-select: none; }
+.rot-arraste button { cursor: pointer; }
+.rot-painel.arrastando .rot-arraste, .rot-painel.arrastando .rot-arraste button { cursor: grabbing; }
+.rot-alca { display: flex; justify-content: center; height: 14px; margin-bottom: 4px; color: #3b4d73; transition: color .15s; }
+.rot-arraste:hover .rot-alca, .rot-painel.arrastando .rot-alca { color: #8ea2c9; }
+.rot-topo { display: flex; align-items: center; gap: 8px; }
+.rot-num { color: var(--rot-cor); font-size: 22px; font-weight: 700; line-height: 1; }
+.rot-num small { color: var(--rot-suave); font-size: 12px; font-weight: 500; }
+.rot-tipo, .rot-tempo { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; color: #93c5fd; background: #12203d; }
+.rot-tipo.escrita { color: var(--rot-cor-escrita); background: color-mix(in srgb, var(--rot-cor-escrita) 14%, #0b1326); }
+.rot-tempo { color: #cbd5e1; background: #1a2541; }
+.rot-fechar { display: grid; place-items: center; margin-left: auto; padding: 4px; border: none; border-radius: 8px; background: transparent; color: var(--rot-suave); cursor: pointer; }
+.rot-fechar:hover { color: #fff; background: #1a2541; }
+.rot-painel h4 { margin: 10px 0 6px; font-size: 16px; font-weight: 600; }
+.rot-fala { margin: 0; font-size: 13.5px; line-height: 1.5; color: #cbd5e1; }
+.rot-acao { margin: 8px 0 0; font-size: 12.5px; color: var(--rot-cor-escrita); }
+.rot-busca { margin: 8px 0 0; font-size: 12px; font-style: italic; color: var(--rot-suave); }
+.rot-pontos { display: flex; gap: 5px; margin: 12px 0 10px; }
+.rot-pontos button { width: 22px; height: 6px; padding: 0; border: none; border-radius: 3px; background: #22324f; cursor: pointer; }
+.rot-pontos button.escrita { background: color-mix(in srgb, var(--rot-cor-escrita) 22%, #0b1326); }
+.rot-pontos button.sel { background: var(--rot-cor); }
+.rot-pontos button.escrita.sel { background: var(--rot-cor-escrita); }
+.rot-botoes { display: flex; align-items: center; gap: 8px; }
+.rot-botoes .btn-fantasma:disabled { opacity: .4; cursor: default; }
+.rot-dica { margin: 0 auto; font-size: 11px; color: var(--rot-suave); }
+.rot-painel .btn-fantasma { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--rot-borda); border-radius: 999px; background: transparent; color: #cbd5e1; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.rot-painel .btn-fantasma:not(:disabled):hover { border-color: var(--rot-cor); color: var(--rot-cor); }
+.rot-painel button { font-family: inherit; }
+/* Botão que o roteiro.js põe quando o app não marcou um com data-roteiro-botao. */
+.rot-flutuante { position: fixed; top: 14px; right: 18px; z-index: 60; margin: 0; background: var(--rot-fundo); box-shadow: 0 8px 24px #0008; }
+.rot-proximo { display: inline-flex; align-items: center; gap: 4px; padding: 7px 14px; border: none; border-radius: 999px; background: var(--rot-cor); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }

@@ -1,0 +1,19 @@
+command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+
+env:
+  # Preenchidos pelo instalar.py (ou pelo setup/setup.py).
+  - name: DATABRICKS_WAREHOUSE_ID
+    value: ""
+  - name: DEFAULT_SCHEMAS
+    value: ""
+  - name: DEFAULT_GENIE_SPACE_ID
+    value: ""
+  - name: LLM_ENDPOINT
+    value: "databricks-claude-sonnet-4-5"
+  # Tabela de traces do Unity Gateway para o check L5.5. Vazio = procura unity_gateway_otel_spans.
+  - name: GENIE_TRACE_TABLE
+    value: ""
+  # Histórico de scans: endpoint do projeto Lakebase do recurso "lakebase" (alvo com-lakebase do bundle).
+  # Sem o recurso no app, o histórico fica desligado e o resto funciona igual.
+  - name: LAKEBASE_ENDPOINT
+    value: ""

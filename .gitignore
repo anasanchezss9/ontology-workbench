@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.databricks/
+frontend/node_modules/
+.instalacao-*.json
+.DS_Store
+.pytest_cache/
