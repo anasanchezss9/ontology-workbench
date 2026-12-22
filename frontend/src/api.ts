@@ -39,6 +39,14 @@ export interface ConsumoCheck { id: string; title: string; practice: string; sco
 export interface Consumo {
   workspace: string; workspace_id: string; identity: string; remote: boolean; persona: boolean; score: number | null
   checks: ConsumoCheck[]; spaces: { space_id: string; title: string; description: string }[]; elapsed_s: number
+  latencia?: Latencia | null
+}
+export interface Latencia {
+  p50: number; p95: number; perguntas: number
+  canais: { canal: string; perguntas: number; p50: number; p95: number }[]
+  por_agentes: { agentes: string; perguntas: number; p50: number; p95: number }[]
+  passos: { passo: string; chamadas: number; p50: number; p95: number; erros: number }[]
+  lentas: { quando: string; canal: string; segundos: number; agentes: number; seg_agentes: number; seg_sql: number; erro: boolean; pergunta: string }[]
 }
 export interface TermPage { title: string; id: string; domain: string; area: string; description: string; synonyms: string[]; match: boolean; related?: boolean }
 export interface TermSnippet { headline: string; type: string; asset: string; asset_type: string; scope: string; match: boolean }

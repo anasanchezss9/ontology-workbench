@@ -31,7 +31,7 @@ reteste com o que mudou, a validação no Genie e a demo guiada. O vídeo está 
 |---|---|
 | Visão geral | Nota de 0 a 100, escada das 6 camadas, radar comparando com o scan anterior, o que mudou desde o scan anterior (check a check, com os objetos resolvidos e os novos) e o **mapa do domínio**: tabelas por camada, FKs declaradas e faltantes, Metric Views e o que cada Genie Agent lê |
 | Diagnóstico | 32 checks por camada, com filtro por status, busca, os objetos que puxam a nota para baixo e o impacto no Genie de cada falha. A barra das camadas avisa quando algum check ficou fora da nota por falta de acesso. O check L5.5 (uso real) separa as perguntas por canal (interface do Genie One, MCP/Claude) e tira da conta as perguntas que o próprio app fez |
-| Workspace de consumo | 7 checks no workspace de onde as pessoas perguntam, que pode ser outro: Genie One habilitado, arquivo de instruções do workspace, Genie Agents certificados, bindings de catálogo, acesso à camada bruta, endpoint do MCP e região |
+| Workspace de consumo | 8 checks no workspace de onde as pessoas perguntam, que pode ser outro: Genie One habilitado, arquivo de instruções do workspace, Genie Agents certificados, bindings de catálogo, acesso à camada bruta, endpoint do MCP, região e tempo de resposta (C8) |
 | Termos na Ontology | Para cada termo do negócio, o que a busca da Unity Ontology devolve: Page oficial num Domain, Page sem Domain, Page num Domain de outro assunto (diferente do Domain dos ativos do scan), outra Page no lugar da esperada, duas Pages com definições diferentes (o mesmo termo em áreas diferentes) ou nenhuma Page |
 | Caminhos | A mesma pergunta em três caminhos: só a pergunta, a pergunta com as regras no texto e a pergunta com uma Skill. Mostra o passo a passo (que Genie Agent foi chamado, se o Genie One escreveu SQL próprio) e gera o rascunho do arquivo de instruções do workspace e da Skill |
 | Plano com IA | Mostra a evolução e a matriz de esforço e resultado e escreve, a partir delas e do que Termos e Validação acharam: o que já foi feito, os ganhos rápidos, o diagnóstico, o domínio e KPI piloto e um plano em ordem, citando os objetos reais, a fase da metodologia (preparar, construir, organizar, testar, validar) e o efeito esperado no Genie |
@@ -261,6 +261,16 @@ tabelas brutas mais usadas e os traces com polegar para baixo. O check lê só c
 feedback, nunca o texto da pergunta ou da resposta. Precisa do Unity Gateway na conta, das previews
 "Enhanced Unity Gateway" e "Genie One Tracing" e de `SELECT` na tabela de traces e na de anotações ao
 lado. Não há backfill: o histórico começa quando a preview é ligada.
+
+**C8, tempo de resposta do Genie One.** Lê a mesma tabela de traces dos últimos 14 dias e mostra a
+mediana (p50) e o p95 do tempo de cada pergunta por canal (interface, MCP, CLI, alerta), por quantidade
+de Genie Agents chamados e por passo (chamada a Genie Agent, SQL no warehouse, Skills), além das 8
+perguntas mais lentas com a divisão do tempo entre Genie Agents, SQL e o resto (busca, planejamento e
+escrita da resposta). A nota é 1 com p95 até 60 s e cai até 0 em 180 s. As conversas abertas pelo
+próprio app ficam de fora. Os requisitos são os mesmos do L5.5. Diferente do L5.5, este painel mostra
+o começo do texto das perguntas mais lentas: quem roda o check precisa poder ver essas perguntas, e a
+tabela de traces deve ter filtro de linha por workspace e política de retenção. O trace não mede o
+tempo do modelo nem o que acontece dentro do Genie Agent, só a chamada a ele.
 
 ## Escopo: schemas ou catálogo inteiro
 

@@ -254,7 +254,131 @@ def _usage(ctx: Ctx, org_id: str) -> list[dict[str, Any]]:
     return out
 
 
-def run(ctx: Ctx, ws_host: str = "", token: str = "", scope_catalogs: list[str] | None = None) -> dict[str, Any]:
+LENTO_S = 60      # p95 até aqui: nota cheia
+MUITO_LENTO_S = 180
+
+
+def _latencia(ctx: Ctx, org_id: str, excluir: set[str] | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Tempo de resposta do Genie One no workspace, pelo Genie One Tracing: p50/p95 por canal, tempo por passo
+    (chamada a Genie Agent, SQL, Skill...) e as perguntas mais lentas, com quantos Genie Agents cada uma chamou.
+    Tira da conta as perguntas que o próprio app fez (validações e testes)."""
+    title = "Tempo de resposta do Genie One"
+    practice = ("O tempo de uma resposta é a soma dos passos: cada chamada a um Genie Agent costuma levar de 10 a 20 s, "
+                "o SQL depende do warehouse. Pergunta que passa por vários agentes, ou que cai num warehouse frio, oscila.")
+    if not org_id.isdigit():
+        return _ok("C8", title, practice, None, "Não deu para descobrir o ID do workspace de consumo."), None
+    try:
+        table, _ = _trace_table(ctx)
+        if not table:
+            raise DatabricksError(404, "Tabela de traces do Unity Gateway não encontrada (GENIE_TRACE_TABLE).")
+        t = ident(*table.split("."))
+        fora = ", ".join(f"'{q(c)}'" for c in sorted(excluir or [])[:500])
+        sem_app = f"AND coalesce(attributes:['gen_ai.conversation.id']::string, '') NOT IN ({fora})" if fora else ""
+        # Como no L5.5: parte dos workspaces grava os turnos como 'data-rooms'; o turno do Genie One é
+        # identificado pelo span raiz invoke_agent GenieOne.
+        base = f"""service_name IN ('Genie One', 'data-rooms') AND attributes:workspace_id::string = '{q(org_id)}'
+                   AND time >= current_timestamp() - INTERVAL 14 DAYS"""
+        raizes = f"""SELECT trace_id FROM {t} WHERE {base} AND name = 'invoke_agent GenieOne'
+                     AND (parent_span_id IS NULL OR parent_span_id = '') {sem_app}"""
+        turnos = ctx.sql(f"""
+            WITH raiz AS (
+              SELECT trace_id, time, attributes:['databricks.genie.channel']::string canal,
+                     attributes:['gen_ai.conversation.id']::string conv,
+                     substr(attributes:['gen_ai.input.messages']::string, 1, 400) pergunta,
+                     status.code st, (end_time_unix_nano - start_time_unix_nano) / 1e9 seg
+              FROM {t} WHERE {base} AND name = 'invoke_agent GenieOne' AND (parent_span_id IS NULL OR parent_span_id = '') {sem_app}),
+            passos AS (
+              SELECT trace_id, count_if(attributes:['gen_ai.tool.name']::string = 'ask_genie_space') agentes,
+                     sum(CASE WHEN attributes:['gen_ai.tool.name']::string = 'ask_genie_space'
+                              THEN (end_time_unix_nano - start_time_unix_nano) / 1e9 END) seg_agentes,
+                     sum(CASE WHEN attributes:['gen_ai.tool.name']::string = 'execute_sql_query'
+                              THEN (end_time_unix_nano - start_time_unix_nano) / 1e9 END) seg_sql
+              FROM {t} WHERE {base} AND name LIKE 'execute_tool %' AND trace_id IN (SELECT trace_id FROM raiz) GROUP BY trace_id)
+            SELECT r.*, coalesce(p.agentes, 0) agentes, coalesce(p.seg_agentes, 0) seg_agentes, coalesce(p.seg_sql, 0) seg_sql
+            FROM raiz r LEFT JOIN passos p USING (trace_id)""")
+        ferramentas = ctx.sql(f"""
+            SELECT attributes:['gen_ai.tool.name']::string passo, count(*) n,
+                   percentile_approx((end_time_unix_nano - start_time_unix_nano) / 1e9, 0.5) p50,
+                   percentile_approx((end_time_unix_nano - start_time_unix_nano) / 1e9, 0.95) p95,
+                   count_if(status.code = 'STATUS_CODE_ERROR') erros
+            FROM {t} WHERE {base} AND name LIKE 'execute_tool %'
+              AND trace_id IN ({raizes})
+            GROUP BY 1 ORDER BY n DESC LIMIT 12""")
+    except DatabricksError as e:
+        return _ok("C8", title, practice, None, e.message[:200]), None
+    return _avaliar_latencia(turnos, ferramentas, title, practice)
+
+
+def _pct(xs: list[float], p: float) -> float | None:
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(round(p * (len(xs) - 1))))], 1)
+
+
+def _avaliar_latencia(turnos: list[dict[str, Any]], ferramentas: list[dict[str, Any]], title: str,
+                      practice: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Separado da consulta para testar sem workspace."""
+    f = lambda v: float(v or 0)  # noqa: E731
+    seg = [f(r["seg"]) for r in turnos]
+    if not seg:
+        return _ok("C8", title, practice, None, "Nenhuma resposta do Genie One registrada neste workspace em 14 dias "
+                   "(o preview Genie One Tracing precisa estar ligado nele)."), None
+    por_canal: dict[str, list[dict[str, Any]]] = {}
+    for r in turnos:
+        por_canal.setdefault(channel_label(r.get("canal")), []).append(r)
+    canais = sorted(({"canal": c, "perguntas": len(rs), "p50": _pct([f(x["seg"]) for x in rs], .5),
+                      "p95": _pct([f(x["seg"]) for x in rs], .95)} for c, rs in por_canal.items()),
+                    key=lambda x: -x["perguntas"])
+    por_agentes: dict[str, list[float]] = {}
+    for r in turnos:
+        k = "nenhum" if not int(r["agentes"] or 0) else "1" if int(r["agentes"]) == 1 else "2 ou mais"
+        por_agentes.setdefault(k, []).append(f(r["seg"]))
+    agentes = [{"agentes": k, "perguntas": len(v), "p50": _pct(v, .5), "p95": _pct(v, .95)}
+               for k, v in sorted(por_agentes.items(), key=lambda x: ["nenhum", "1", "2 ou mais"].index(x[0]))]
+    lentas = sorted(turnos, key=lambda r: -f(r["seg"]))[:8]
+    lentas = [{"quando": str(r.get("time") or "")[:16], "canal": channel_label(r.get("canal")),
+               "segundos": round(f(r["seg"]), 1), "agentes": int(r["agentes"] or 0),
+               "seg_agentes": round(f(r["seg_agentes"]), 1), "seg_sql": round(f(r["seg_sql"]), 1),
+               "erro": r.get("st") == "STATUS_CODE_ERROR", "conversa": r.get("conv") or "",
+               "pergunta": _texto_pergunta(r.get("pergunta") or "")} for r in lentas]
+    passos = [{"passo": r["passo"], "chamadas": int(r["n"] or 0), "p50": round(f(r["p50"]), 1),
+               "p95": round(f(r["p95"]), 1), "erros": int(r["erros"] or 0)} for r in ferramentas if r.get("passo")]
+    p50, p95 = _pct(seg, .5), _pct(seg, .95)
+    score = 1.0 if p95 <= LENTO_S else max(0.0, round(1 - (p95 - LENTO_S) / (MUITO_LENTO_S - LENTO_S), 2))
+    multi = next((a for a in agentes if a["agentes"] == "2 ou mais"), None)
+    um = next((a for a in agentes if a["agentes"] == "1"), None)
+    resumo = f"{len(seg)} resposta(s) em 14 dias: metade em até {p50} s e 95% em até {p95} s."
+    if multi and um:
+        resumo += (f" Com 1 Genie Agent: p50 {um['p50']} s e p95 {um['p95']} s; com 2 ou mais: p50 {multi['p50']} s "
+                   f"e p95 {multi['p95']} s.")
+    fora = [x for x in turnos if f(x["seg"]) >= (p95 or 0)]
+    if fora:
+        rastreado = sum(f(x["seg_agentes"]) + f(x["seg_sql"]) for x in fora)
+        total = sum(f(x["seg"]) for x in fora) or 1
+        resumo += (f" Nas 5% mais lentas, {round(100 * (1 - rastreado / total))}% do tempo fica fora das chamadas a "
+                   "Genie Agents e do SQL (busca, planejamento e escrita da resposta, que o trace não detalha).")
+    ev = [{"objeto": f"canal {c['canal']}", "detalhe": f"{c['perguntas']} pergunta(s), p50 {c['p50']} s, p95 {c['p95']} s"}
+          for c in canais]
+    ev += [{"objeto": f"passo {p['passo']}", "detalhe": f"{p['chamadas']} chamada(s), p50 {p['p50']} s, p95 {p['p95']} s"
+                                                         + (f", {p['erros']} com erro" if p["erros"] else "")} for p in passos[:5]]
+    check = _ok("C8", title, practice, score, resumo, ev,
+                how="Abra as perguntas mais lentas: se o tempo está nas chamadas a Genie Agents, a pergunta passou por "
+                    "salas demais (deixe uma sala oficial por assunto e descrições que digam quando usar cada uma); se "
+                    "está no SQL, olhe o warehouse (serverless, tamanho, fila) e as Metric Views. Repita a medida depois.")
+    return check, {"p50": p50, "p95": p95, "perguntas": len(seg), "canais": canais, "por_agentes": agentes,
+                   "passos": passos, "lentas": lentas}
+
+
+def _texto_pergunta(raw: str) -> str:
+    """gen_ai.input.messages vem como JSON; basta o texto da pergunta, curto."""
+    m = re.search(r'"(?:content|text)"\s*:\s*"((?:[^"\\]|\\.)*)', raw or "")
+    t = m.group(1) if m else raw
+    return re.sub(r"\s+", " ", t.replace("\\n", " ")).strip()[:160]
+
+
+def run(ctx: Ctx, ws_host: str = "", token: str = "", scope_catalogs: list[str] | None = None,
+        excluir_conversas: set[str] | None = None) -> dict[str, Any]:
     t0 = time.time()
     t = Target(ctx, ws_host, token)
     who = _whoami(t)
@@ -271,8 +395,10 @@ def run(ctx: Ctx, ws_host: str = "", token: str = "", scope_catalogs: list[str] 
     cat_checks, _ = _catalogs(t, scope_catalogs or [])
     checks += cat_checks
     checks += _usage(ctx, org)
-    scored = [c["score"] for c in checks if c["score"] is not None and c["id"] not in ("C7",)]
+    c8, latencia = _latencia(ctx, org, excluir_conversas)
+    checks.append(c8)
+    scored = [c["score"] for c in checks if c["score"] is not None and c["id"] not in ("C7", "C8")]
     score = round(100 * sum(scored) / len(scored)) if scored else None
     return {"workspace": t.label(), "workspace_id": org, "identity": who or ("token informado" if t.persona else ctx.user_email),
             "remote": t.remote, "persona": t.persona, "score": score, "checks": checks,
-            "spaces": spaces[:100], "elapsed_s": round(time.time() - t0, 1)}
+            "spaces": spaces[:100], "latencia": latencia, "elapsed_s": round(time.time() - t0, 1)}

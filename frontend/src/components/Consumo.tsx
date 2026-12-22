@@ -1,6 +1,6 @@
-import { Building2, KeyRound, Loader2, MonitorSmartphone, Play, ShieldAlert } from 'lucide-react'
+import { Building2, KeyRound, Loader2, MonitorSmartphone, Play, ShieldAlert, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Config, Consumo as ConsumoRes, Scan, Workspace, job, scoreTone, wsLabel } from '../api'
+import { Config, Consumo as ConsumoRes, Latencia, Scan, Workspace, job, scoreTone, wsLabel } from '../api'
 import { CheckCard } from './Diagnostics'
 
 // Onde o negócio pergunta. O token fica só na memória desta aba do navegador: não vai para o histórico nem para o log.
@@ -87,6 +87,7 @@ export default function Consumo({ scan, cfg, ws, setWs, onResult }: { scan: Scan
                 acompanhe no Ontology Manager deste workspace (saúde e lacunas por domínio).</p>
             </div>
           </div>
+          {res.latencia && <TempoResposta l={res.latencia} />}
           <div className="checks">
             {res.checks.map((c) => (
               <CheckCard key={c.id} c={{ ...c, layer: -1, fix: null, evidence_total: c.evidence.length }} open={open === c.id}
@@ -95,6 +96,60 @@ export default function Consumo({ scan, cfg, ws, setWs, onResult }: { scan: Scan
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+const PASSO: Record<string, string> = {
+  ask_genie_space: 'Chamada a um Genie Agent', execute_sql_query: 'SQL no warehouse', load_skills: 'Carregar Skills',
+  create_canvas: 'Montar canvas', web_search: 'Busca na web', send_notification_email: 'Enviar e-mail',
+}
+
+/** Tempo de resposta do Genie One no workspace, pelo Genie One Tracing (C8). */
+function TempoResposta({ l }: { l: Latencia }) {
+  const max = Math.max(...l.lentas.map((x) => x.segundos), 1)
+  return (
+    <div className="card tempo" id="tempo-resposta">
+      <div className="card-kicker"><Timer size={13} /> Tempo de resposta do Genie One <small>últimos 14 dias, pelo Genie One Tracing; sem as perguntas que o app fez</small></div>
+      <div className="tempo-kpis">
+        <div><b>{l.p50} s</b><span>metade das respostas em até</span></div>
+        <div><b>{l.p95} s</b><span>95% em até</span></div>
+        <div><b>{l.perguntas}</b><span>respostas medidas</span></div>
+      </div>
+      <div className="tempo-grade">
+        <div>
+          <h4>Por canal</h4>
+          <table className="tempo-t"><thead><tr><th>Canal</th><th>Perguntas</th><th>p50</th><th>p95</th></tr></thead>
+            <tbody>{l.canais.map((c) => <tr key={c.canal}><td>{c.canal}</td><td>{c.perguntas}</td><td>{c.p50} s</td><td>{c.p95} s</td></tr>)}</tbody></table>
+        </div>
+        <div>
+          <h4>Por quantidade de Genie Agents chamados</h4>
+          <table className="tempo-t"><thead><tr><th>Agents</th><th>Perguntas</th><th>p50</th><th>p95</th></tr></thead>
+            <tbody>{l.por_agentes.map((a) => <tr key={a.agentes}><td>{a.agentes}</td><td>{a.perguntas}</td><td>{a.p50} s</td><td>{a.p95} s</td></tr>)}</tbody></table>
+        </div>
+        <div>
+          <h4>Por passo</h4>
+          <table className="tempo-t"><thead><tr><th>Passo</th><th>Chamadas</th><th>p50</th><th>p95</th></tr></thead>
+            <tbody>{l.passos.map((p) => <tr key={p.passo}><td>{PASSO[p.passo] ?? p.passo}{p.erros > 0 && <small className="st-falha-t"> · {p.erros} erro(s)</small>}</td>
+              <td>{p.chamadas}</td><td>{p.p50} s</td><td>{p.p95} s</td></tr>)}</tbody></table>
+        </div>
+      </div>
+      <h4>As mais lentas <small>onde foi o tempo: Genie Agents, SQL e o resto (busca, planejamento e escrita da resposta)</small></h4>
+      <div className="tempo-lentas">
+        {l.lentas.map((x, i) => {
+          const resto = Math.max(0, x.segundos - x.seg_agentes - x.seg_sql)
+          return (
+            <div key={i} className="tempo-l">
+              <div className="tempo-l-top"><b>{x.segundos} s</b><small>{x.quando.replace('T', ' ')} · {x.canal} · {x.agentes} Genie Agent(s){x.erro ? ' · com erro' : ''}</small></div>
+              <div className="tempo-q">{x.pergunta || '(sem o texto da pergunta)'}</div>
+              <div className="tempo-barra" style={{ width: `${(100 * x.segundos) / max}%` }} title={`Genie Agents ${x.seg_agentes} s · SQL ${x.seg_sql} s · resto ${resto.toFixed(1)} s`}>
+                <i className="ag" style={{ flex: x.seg_agentes }} /><i className="sql" style={{ flex: x.seg_sql }} /><i className="resto" style={{ flex: resto }} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="tempo-leg"><span><i className="ag" /> Genie Agents</span><span><i className="sql" /> SQL</span><span><i className="resto" /> busca, planejamento e resposta</span></div>
     </div>
   )
 }

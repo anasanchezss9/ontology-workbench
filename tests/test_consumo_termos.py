@@ -114,3 +114,19 @@ def test_page_in_other_subject_domain():
     g2 = FakeG({"pages": [page("Campanha de Dia das Mães", "domains/sub-com", syn=["Dia das Mães"])], "snippets": []})
     r2 = termos._one(g2, {"term": "Dia das Mães"}, KINDS, {"domains/sub-com": "Campanhas"}, None, esc)
     assert r2["verdict"] == "page_oficial"   # subdomínio do Domain do escopo conta como o mesmo assunto
+
+
+def test_latencia_por_canal_agentes_e_lentas():
+    import consumo
+    t = lambda seg, ag, canal="managed_mcp_server", conv="c": {  # noqa: E731
+        "seg": seg, "agentes": ag, "seg_agentes": ag * 10, "seg_sql": 2, "canal": canal, "conv": conv, "st": "STATUS_CODE_OK",
+        "time": "2026-12-22T10:00:00", "pergunta": '[{"role":"user","parts":[{"type":"text","content":"Qual a receita?"}]}]'}
+    turnos = [t(20, 1), t(25, 1), t(30, 1), t(70, 3), t(90, 2, "webapp")]
+    ferr = [{"passo": "ask_genie_space", "n": 9, "p50": 10.2, "p95": 18.3, "erros": 0}]
+    c, lat = consumo._avaliar_latencia(turnos, ferr, "Tempo", "p")
+    assert c["id"] == "C8" and c["status"] == "parcial" and lat["perguntas"] == 5
+    assert lat["lentas"][0]["segundos"] == 90 and lat["lentas"][0]["pergunta"] == "Qual a receita?"
+    assert {a["agentes"] for a in lat["por_agentes"]} == {"1", "2 ou mais"}
+    assert "com 2 ou mais" in c["summary"] and "fora das chamadas" in c["summary"]
+    vazio, nada = consumo._avaliar_latencia([], [], "Tempo", "p")
+    assert vazio["status"] == "sem_acesso" and nada is None

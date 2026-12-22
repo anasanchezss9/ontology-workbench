@@ -57,6 +57,7 @@ EV: dict[str, tuple[int, int, str]] = {
     "C5": (2, 3, "Admin da plataforma e governança"),
     "C6": (3, 1, "Negócio"),
     "C7": (1, 1, "Admin da plataforma"),
+    "C8": (2, 2, "Admin da plataforma e donos dos Genie Agents"),
 }
 TITULO_TERMO = {
     "ambiguo": "Separar \"{t}\" por área",

@@ -587,7 +587,7 @@ def consumo_check(body: ConsumoIn, request: Request):
     except DatabricksError as e:
         raise HTTPException(e.status, e.message)
     cats = [c for c in body.scope_catalogs if re.match(r"^[\w\-]+$", c)][:50]
-    return _start(lambda: consumo.run(ctx, body.workspace.host, body.workspace.token, cats))
+    return _start(lambda: consumo.run(ctx, body.workspace.host, body.workspace.token, cats, _app_conversations()))
 
 
 class Term(BaseModel):
