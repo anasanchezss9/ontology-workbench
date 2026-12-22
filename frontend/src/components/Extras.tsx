@@ -1,6 +1,7 @@
 import { CheckCircle2, Circle, Loader2, XCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Manual, Scan, job } from '../api'
+import { Consumo, Manual, Scan, Terms, ValSummary, job } from '../api'
+import { EvolucaoCard, Matriz, useRelatorio } from './Relatorio'
 import { GenieMark, OntologyMark } from './Marks'
 
 // ------------------------------------------------------------ plano com IA
@@ -28,14 +29,19 @@ export function mdToHtml(md: string) {
   return out
 }
 
-export function AiPlan({ scan, manual }: { scan: Scan; manual: Record<string, string> }) {
+export function AiPlan({ scan, manual, prev = null, consumo = null, termos = null, validacao = null, goRel }: {
+  scan: Scan; manual: Record<string, string>; prev?: Scan | null; consumo?: Consumo | null; termos?: Terms | null
+  validacao?: ValSummary | null; goRel?: () => void
+}) {
+  const { rel } = useRelatorio(scan, consumo, termos, validacao, prev)
   const [md, setMd] = useState('')
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   useEffect(() => { setMd('') }, [scan])
   async function go() {
     setLoading(true); setErr('')
-    try { setMd((await job<{ markdown: string }>('/api/analyze', { scan, manual })).markdown) }
+    const enxuto = (x: any) => { if (!x) return null; const { _ctx, _history, graph, ...r } = x; return r }
+    try { setMd((await job<{ markdown: string }>('/api/analyze', { scan: enxuto(scan), manual, anterior: enxuto(prev), consumo, termos, validacao })).markdown) }
     catch (e: any) { setErr(e.message) } finally { setLoading(false) }
   }
   return (
@@ -44,13 +50,24 @@ export function AiPlan({ scan, manual }: { scan: Scan; manual: Record<string, st
         <div className="plan-icon"><GenieMark size={30} /></div>
         <div>
           <h3>Plano para a Unity Ontology</h3>
-          <p>A IA lê o scan e as respostas do checklist e propõe o domínio e o KPI piloto e as ações em ordem,
-            como recomenda o guia: um domínio por vez, endurecendo o que precisa estar certo.</p>
+          <p>A IA lê o scan, o checklist, a matriz de esforço e resultado, a evolução desde o scan anterior e o que Termos e
+            Validação acharam, e propõe o domínio e o KPI piloto, os ganhos rápidos e as ações em ordem, como recomenda o guia:
+            um domínio por vez, endurecendo o que precisa estar certo.</p>
         </div>
         <button className="btn btn-lava" id="analyze" data-tour="plano-gerar" onClick={go} disabled={loading}>
           {loading ? <Loader2 size={16} className="spin" /> : <GenieMark size={16} color="#fff" />} {md ? 'Gerar de novo' : 'Gerar plano'}
         </button>
       </div>
+      {rel && (
+        <div className="plan-ctx">
+          <EvolucaoCard ev={rel.evolucao} />
+          <div className="card rel-matriz-card">
+            <div className="card-kicker">Esforço e resultado <small>o que traz resultado mais rápido com menos esforço</small>
+              {goRel && <button className="link-btn" onClick={goRel}>ver as ações</button>}</div>
+            <Matriz rel={rel} compacta onPick={() => goRel?.()} />
+          </div>
+        </div>
+      )}
       {err && <div className="err">{err}</div>}
       {loading && <div className="shimmer-list">{[0, 1, 2, 3].map((i) => <div key={i} className="shimmer tall" />)}</div>}
       {md && <div className="md" id="ia-out" data-tour="plano" dangerouslySetInnerHTML={{ __html: mdToHtml(md) }} />}

@@ -719,3 +719,37 @@ tr.sel td { background: #E4EEF7 !important; }
 .rel-acao-foot .btn { margin-left: auto; }
 .rel-nota { margin-top: 14px; font-size: 13px; }
 .rel-loading { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+
+/* Evolução (Relatório e Plano com IA) */
+.rel-evo .evo-topo { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.evo-nota { font-size: 20px; color: var(--ink-2); display: flex; gap: 8px; align-items: baseline; }
+.evo-nota b { font-size: 28px; color: var(--ink); }
+.evo-nota em { font-style: normal; font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 8px; }
+.evo-nota em.up { background: var(--green-soft); color: var(--green); } .evo-nota em.down { background: var(--lava-soft); color: var(--lava); }
+.evo-barra { flex: 1; min-width: 260px; position: relative; height: 26px; border-radius: 13px; background: var(--oat-2); overflow: hidden; }
+.evo-barra > div { position: absolute; inset: 0 auto 0 0; background: var(--green); opacity: .85; transition: width .6s; }
+.evo-barra span { position: relative; z-index: 1; display: block; line-height: 26px; padding: 0 12px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.evo-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.evo-grupo { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.evo-grupo b { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.evo-grupo b span { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+.evo-grupo ul { margin: 6px 0 0; padding-left: 16px; font-size: 12.5px; color: var(--ink-2); }
+.evo-grupo small { color: var(--muted); }
+.evo-grupo.ok { border-left: 4px solid var(--green); } .evo-grupo.up { border-left: 4px solid var(--green); } .evo-grupo.down { border-left: 4px solid var(--lava); }
+.rel-pill.evo-novo { background: var(--lava-soft); color: var(--lava); } .rel-pill.evo-up { background: var(--green-soft); color: var(--green); }
+.plan-ctx { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; margin: 14px 0; }
+@media (max-width: 1100px) { .plan-ctx { grid-template-columns: 1fr; } }
+.rel-q.compacta { min-height: 110px; padding: 10px 12px; }
+.rel-q.compacta ul { font-size: 12px; }
+
+/* Grupos das abas e glossário */
+.tabs .tab-grupo { align-self: center; flex-shrink: 0; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding: 0 2px 0 14px; margin-left: 6px; border-left: 1px solid var(--line); }
+.tabs .tab-grupo:first-child { border-left: 0; margin-left: 0; padding-left: 0; }
+.hero-copy p.hero-negocio { font-size: 17px; font-weight: 600; color: #fff; opacity: .95; }
+.hero h1 { position: relative; z-index: 1; }
+.gloss-overlay { position: fixed; inset: 0; background: rgba(11,32,38,.45); z-index: 100; display: grid; place-items: center; }
+.gloss { background: #fff; border-radius: 16px; width: min(720px, 92vw); max-height: 82vh; overflow: auto; padding: 18px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.gloss-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 18px; }
+.gloss dl { margin: 0; display: grid; gap: 10px; }
+.gloss dt { font-weight: 700; color: var(--ink); } .gloss dd { margin: 2px 0 0; color: var(--ink-2); font-size: 13.5px; }

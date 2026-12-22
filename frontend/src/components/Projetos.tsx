@@ -31,10 +31,11 @@ type PRes = {
   question: string; agente?: string; origem?: string; verdict?: string; value_verdict?: string | null; detail?: string
   roteou?: boolean | null; agentes_usados: string[]; deep_link?: string; genie_text?: string; genie_sql?: string; space_id?: string
 }
+type Copia = { assunto: string; ambientes: string[]; salas: { space_id: string; title: string; nota: number; ambiente: string }[] }
 type Execucao = {
   id: string; created_at: string; summary: Resumo; delta?: Record<string, number>
   result: {
-    mode: Modo; avisos: string[]; conclusao?: string; acoes?: string[]; agentes?: Agente[]; concorrentes?: Conc[]; grupos?: Grupo[]; desvios?: Desvio[]; perguntas?: PRes[]
+    mode: Modo; avisos: string[]; conclusao?: string; acoes?: string[]; agentes?: Agente[]; concorrentes?: Conc[]; grupos?: Grupo[]; copias?: Copia[]; desvios?: Desvio[]; perguntas?: PRes[]
     scan?: { overall: number; layers: { layer: number; name: string; score: number }[]; identity?: string }
     consumo?: { workspace: string; identity: string; score: number; checks: { id: string; title: string; status: string; summary: string }[] }
   }
@@ -236,7 +237,8 @@ function Resultado({ ex, modo, onAbrirDominio, schemas, host }: { ex: Execucao; 
       )}
       {r.desvios && r.desvios.length > 0 && (
         <div className="card" id="proj-desvios">
-          <div className="card-kicker">Quem respondeu pelas salas novas <small>as perguntas de cada sala nova, no Genie One</small></div>
+          <div className="card-kicker">{r.mode === 'ambiente' ? <>Quem respondeu cada pergunta da amostra <small>a sala de origem ou outra, no Genie One</small></>
+            : <>Quem respondeu pelas salas novas <small>as perguntas de cada sala nova, no Genie One</small></>}</div>
           <div className="desvios">{r.desvios.map((d) => (
             <div key={d.sala} className={`desvio ${d.pela_sala === d.perguntas ? 'v-ok' : 'v-falha'}`}>
               <b>{d.sala}</b>
@@ -257,6 +259,18 @@ function Resultado({ ex, modo, onAbrirDominio, schemas, host }: { ex: Execucao; 
                 {g.salas.length > 6 && <li className="muted">e mais {g.salas.length - 6}</li>}</ul>
             </div>))}</div>
           <div className="how">Escolha a oficial de cada grupo (em geral, a mais pronta), certifique, e depreque ou tire o compartilhamento das outras.</div>
+        </div>
+      )}
+      {r.copias && r.copias.length > 0 && (
+        <div className="card" id="proj-copias">
+          <div className="card-kicker">A mesma sala em vários ambientes <small>dev, homologação e produção visíveis ao mesmo tempo</small></div>
+          <div className="grupos">{r.copias.slice(0, 12).map((c, i) => (
+            <div key={i} className="grupo">
+              <div className="grupo-top"><b>{c.salas.length} cópias</b><small>{c.ambientes.join(' · ')}</small></div>
+              <ul>{c.salas.map((s) => <li key={s.space_id}><span className={`pill ${s.ambiente === 'prd' ? 'st-ok' : 'st-parcial'}`}>{s.ambiente}</span> <a href={sala(s.space_id)} target="_blank" rel="noreferrer">{s.title}</a> <i>{s.nota}</i></li>)}</ul>
+            </div>))}</div>
+          <div className="how">Para o negócio, só a de produção deveria estar visível: tire o compartilhamento das cópias de dev e homologação
+            (ou restrinja ao time de dados). Senão, o Genie One pode responder com dados de teste.</div>
         </div>
       )}
       {r.concorrentes && r.concorrentes.length > 0 && (

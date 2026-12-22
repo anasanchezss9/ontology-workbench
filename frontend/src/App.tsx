@@ -1,10 +1,11 @@
 import { Boxes, Building2, ClipboardCheck, Download, FileText, GitFork, Search, History as HistoryIcon, LayoutDashboard, ListChecks, Lock, Play, RefreshCw, Route, Stethoscope, Users, Wand2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Config, Consumo as ConsumoRes, SavedScan, Scan, ScanHistory, ScanMeta, Terms, ValSummary, Visibility, Workspace, api, emptyWs, job } from './api'
 import Consumo from './components/Consumo'
 import Caminhos from './components/Caminhos'
 import Projetos from './components/Projetos'
 import Relatorio from './components/Relatorio'
+import Glossario from './components/Glossario'
 import Termos from './components/Termos'
 import ScanDiff from './components/Compare'
 import Diagnostics from './components/Diagnostics'
@@ -24,6 +25,15 @@ const TABS: [Tab, string, any][] = [
   ['termos', 'Termos na Ontology', Search], ['cam', 'Caminhos', GitFork], ['val', 'Validar no Genie', ClipboardCheck],
   ['fix', 'Corrigir', Wand2], ['rel', 'Relatório de ações', FileText], ['plan', 'Plano com IA', null], ['man', 'Checklist manual', ListChecks], ['hist', 'Scans anteriores', HistoryIcon],
 ]
+// Abas em três grupos: entender o ambiente, testar no Genie e agir.
+const GRUPO_ABA: Partial<Record<Tab, string>> = { overview: 'Entender', cam: 'Testar', fix: 'Agir' }
+const AJUDA_ABA: Record<Tab, string> = {
+  overview: 'Nota geral, camadas e mapa do domínio', diag: 'Os 32 checks, o que falha e por quê',
+  cons: 'O workspace de onde o negócio pergunta (Genie One e Claude)', termos: 'O que a Unity Ontology devolve para cada termo do negócio',
+  cam: 'A mesma pergunta com e sem regras e Skill', val: 'Perguntas com resposta certa, no Genie One e no Genie Agent',
+  fix: 'SQL de correção para revisar e aplicar', rel: 'Tudo o que fazer, na matriz de esforço e resultado, e a evolução',
+  plan: 'Plano em ordem, escrito pela IA', man: 'O que não tem API: confirme com o time', hist: 'Scans salvos',
+}
 const LAYERS = ['Fundação', 'Metadados', 'Semântica', 'Ativos', 'Governança', 'Avaliação']
 
 const sameScope = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
@@ -219,6 +229,7 @@ export default function App() {
             onClick={() => { if (roteiro) { setRoteiro(false); setFocusCheck(null) } else { irParaPasso(1); setRoteiro(true) } }}>
             <Route size={15} /> Roteiro
           </button>
+          <Glossario />
           {scan && <button className="btn btn-glass sm" onClick={exportJson}><Download size={14} /> Exportar JSON</button>}
           {cfg?.user && <span className="user">{cfg.user}</span>}
         </div>
@@ -239,6 +250,8 @@ export default function App() {
             <div className="hero-copy">
               <div className="kicker"><GenieMark size={16} /> Unity Ontology · Genie One · MCP</div>
               <h1>O seu domínio está pronto para a <span>Unity Ontology</span>?</h1>
+              <p className="hero-negocio">Descubra por que o Genie One (e o Claude) erra respostas do negócio e o que corrigir primeiro,
+                do jeito que traz mais resultado com menos esforço.</p>
               <p>Nota, diagnóstico e correção nas 6 camadas do guia <i>Operationalizing Genie Ontology in Your Data Stack</i>,
                 a partir do que o Unity Catalog, o lineage e o Genie mostram de verdade. E o workspace de onde o negócio
                 pergunta, inclusive pelo Claude, pelo MCP.</p>
@@ -320,9 +333,12 @@ export default function App() {
           </div>
           <nav className="tabs" id="tabs">
             {TABS.filter(([id]) => id !== 'hist' || cfg?.history).map(([id, label, Icon]) => (
-              <button key={id} className={tab === id ? 'on' : ''} data-tab={id} onClick={() => setTab(id)}>
-                {Icon ? <Icon size={16} /> : <GenieMark size={15} />} {label}
-              </button>
+              <Fragment key={id}>
+                {GRUPO_ABA[id] && <span className="tab-grupo">{GRUPO_ABA[id]}</span>}
+                <button className={tab === id ? 'on' : ''} data-tab={id} title={AJUDA_ABA[id]} onClick={() => setTab(id)}>
+                  {Icon ? <Icon size={16} /> : <GenieMark size={15} />} {label}
+                </button>
+              </Fragment>
             ))}
           </nav>
           <main className="content" id="results">
@@ -362,8 +378,8 @@ export default function App() {
             {cfg && manter('cam', <Caminhos scan={scan} cfg={cfg} ws={ws} setWs={setWs} />)}
             {cfg && manter('val', <Validator scan={scan} cfg={cfg} ws={ws} setWs={setWs} onResult={setValRes} />)}
             {tab === 'fix' && <FixStudio scan={scan} checkId={fixId} setCheckId={setFixId} toast={toast} onApplied={() => setDirty(true)} />}
-            {tab === 'rel' && <Relatorio scan={scan} consumo={consumoRes} termos={termosRes} validacao={valRes} onFix={goFix} goTab={setTab} />}
-            {manter('plan', <AiPlan scan={scan} manual={manual} />)}
+            {tab === 'rel' && <Relatorio scan={scan} prev={prev} consumo={consumoRes} termos={termosRes} validacao={valRes} onFix={goFix} goTab={setTab} />}
+            {manter('plan', <AiPlan scan={scan} manual={manual} prev={prev} consumo={consumoRes} termos={termosRes} validacao={valRes} goRel={() => setTab('rel')} />)}
             {manter('man', <Checklist items={scan.manual} onChange={setManual} />)}
             {tab === 'hist' && <History {...historyProps} onCompare={compareSaved} />}
             {err && <div className="err">{err}</div>}

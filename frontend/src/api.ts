@@ -18,6 +18,7 @@ export interface Manual { id: string; layer: number; title: string; practice: st
 export interface Scan {
   overall: number; reached_layer: number; layers: Layer[]; checks: Check[]; manual: Manual[]
   scope: { schema: string; kind: 'curado' | 'bruto' }[]
+  scope_domains?: { id: string; name: string }[]; domain_parents?: Record<string, string>
   inventory: Record<string, number>; spaces: { space_id: string; title: string }[]
   errors: Record<string, string>; identity: string; elapsed_s: number
   graph: { nodes: GNode[]; edges: GEdge[] }

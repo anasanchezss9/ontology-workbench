@@ -177,3 +177,13 @@ def test_conclusao_lancamento():
     out = projetos.executar(ctx(), {"id": p["id"], "mode": "lancamento", "config": p["config"]}, f)["result"]
     assert "0 de 2" in out["conclusao"] and "Antiga" in out["conclusao"] and "outra sala" in out["conclusao"]
     assert any(a.startswith("Certificar Nova") for a in out["acoes"])
+
+
+def test_copias_por_ambiente():
+    ag = [{"space_id": "1", "title": "BricksStore · Vendas (dev)", "nota": 60, "tabelas": ["c.bricksstore_dev.vendas"]},
+          {"space_id": "2", "title": "BricksStore · Vendas (prd)", "nota": 70, "tabelas": ["c.bricksstore_prd.vendas"]},
+          {"space_id": "3", "title": "BricksStore · Vendas hml", "nota": 65, "tabelas": ["c.bricksstore_hml.vendas"]},
+          {"space_id": "4", "title": "Metas", "nota": 50, "tabelas": ["c.ouro.metas"]}]
+    cs = projetos.copias_ambiente(ag)
+    assert len(cs) == 1 and cs[0]["ambientes"] == ["dev", "hml", "prd"]
+    assert projetos._ambiente({"title": "Vendas", "tabelas": ["c.loja_dev.x"]}) == "dev"

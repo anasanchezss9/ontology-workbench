@@ -38,7 +38,7 @@ def test_other_sources_and_markdown():
     assert not any(a["titulo"] == 'Termo "ciclo"' for a in r["acoes"])
     assert "Não usou: Receita" in next(a for a in r["acoes"] if a["origem"] == "Validação no Genie")["acao"]
     md = r["markdown"]
-    assert "## Matriz de esforço e valor" in md and "## Comece por aqui" in md and "nota 20" in md
+    assert "## Matriz de esforço e resultado" in md and "## Comece por aqui" in md and "nota 20" in md
     assert sum(len(q["acoes"]) for q in r["matriz"]) == len(r["acoes"])
 
 
@@ -65,3 +65,16 @@ def test_l42_avisa_grant_no_catalogo():
     scan = {"checks": [{"id": "L4.2", "title": "Camada bruta", "status": "falha", "score": 0.5, "layer": 4, "how": "Revogue."}]}
     a = relatorio.acoes(scan)[0]
     assert "conceda de novo só nos schemas curados" in a["acao"]
+
+
+def test_evolucao_feito_melhorou_pendente():
+    antes = {"overall": 40, "checks": [chk("L1.1", 0.2), chk("L2.1", 0.5), chk("L4.4", 0.9, "ok", layer=4)]}
+    agora = {"overall": 55, "checks": [chk("L1.1", 1.0, "ok"), chk("L2.1", 0.7), chk("L4.4", 0.4, "parcial", layer=4)]}
+    ev = relatorio.evolucao(agora, antes)
+    assert [x["id"] for x in ev["feito"]] == ["L1.1"]
+    assert [x["id"] for x in ev["melhorou"]] == ["L2.1"]
+    assert [x["id"] for x in ev["novo"]] == ["L4.4"]
+    assert {x["id"] for x in ev["pendente"]} == {"L2.1", "L4.4"}
+    r = relatorio.gerar(agora, anterior=antes)
+    assert "## Evolução desde o scan anterior" in r["markdown"] and "40 → 55" in r["markdown"]
+    assert relatorio.gerar(agora)["evolucao"] is None

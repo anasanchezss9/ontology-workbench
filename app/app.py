@@ -163,6 +163,29 @@ def scan(body: ScanIn, request: Request):
 class AnalyzeIn(BaseModel):
     scan: dict[str, Any]
     manual: dict[str, str] = Field(default_factory=dict)
+    consumo: dict | None = None
+    termos: dict | None = None
+    validacao: dict | None = None
+    anterior: dict | None = None
+
+
+def _extras_digest(body: AnalyzeIn) -> str:
+    """Matriz de esforço e resultado, evolução e o que Termos e Validação acharam, para o plano usar."""
+    try:
+        r = relatorio.gerar(body.scan, body.consumo, body.termos, body.validacao, anterior=body.anterior)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return "{}"
+    acoes = [{"id": a["id"], "origem": a["origem"], "titulo": a["titulo"][:90], "quadrante": a["quadrante"],
+              "esforco": a["esforco"], "resultado": a["valor"]} for a in r["acoes"][:40]]
+    ev = r.get("evolucao")
+    if ev:
+        ev = {k: [x["id"] for x in ev[k]] for k in ("feito", "melhorou", "piorou", "novo")} | {
+            "nota_antes": ev["nota_antes"], "nota_agora": ev["nota_agora"], "pendentes": len(ev["pendente"])}
+    termos_ = [{"termo": x.get("term"), "veredito": x.get("verdict"), "detalhe": (x.get("detail") or "")[:200]}
+               for x in ((body.termos or {}).get("results") or [])[:15]]
+    val = [{"pergunta": (x.get("question") or "")[:120], "veredito": x.get("verdict"), "detalhe": (x.get("detail") or "")[:160]}
+           for x in ((body.validacao or {}).get("results") or [])[:10]]
+    return json.dumps({"acoes_matriz": acoes, "evolucao": ev, "termos": termos_, "validacao": val}, ensure_ascii=False)
 
 
 ANALYZE_PROMPT = """Você é especialista em Databricks e ajuda um time de dados a preparar o ambiente para a Unity Ontology,
@@ -189,11 +212,22 @@ Resultado do scan (JSON resumido; "impacto" diz o que a Unity Ontology perde qua
 
 Respostas manuais (itens sem API): {manual}
 
+Ações já classificadas na matriz de esforço e resultado (quadrantes: ganho_rapido = pouco esforço e muito resultado,
+estrategico, ajuste, depois; esforço e resultado de 1 a 3), a evolução desde o scan anterior (checks feitos,
+que melhoraram, pioraram ou viraram problema) e o que as abas Termos na Ontology e Validar no Genie acharam:
+{extras}
+
 Escreva em português do Brasil, em Markdown, sem emojis, com estas seções:
 ## Diagnóstico
 Três a cinco frases: em que camada o ambiente está, o que mais pesa contra a qualidade das respostas e o risco principal.
 ## Por onde começar
 Domínio e KPI piloto sugeridos a partir dos nomes das tabelas, e por quê.
+## O que já foi feito e o que falta
+Se houver evolução, diga em duas a quatro frases o que melhorou desde o scan anterior (cite os checks), o que piorou e
+quantos itens ainda faltam. Sem scan anterior, diga que esta é a linha de base e que o próximo scan mostra a evolução.
+## Ganhos rápidos (pouco esforço, muito resultado)
+Lista de 3 a 5 ações do quadrante ganho_rapido da matriz, com o objeto real e o efeito na resposta do Genie One.
+Se Termos ou Validação acharam termo ambíguo, Page faltando ou resposta errada, diga aqui ou no plano qual ação resolve.
 ## Plano em ordem
 Lista numerada de 5 a 8 ações. Para cada uma: o que fazer, em quais objetos (cite nomes reais do scan), a camada, o
 check (ex.: L2.2), a fase da metodologia, o efeito esperado na resposta do Genie e se a aba "Corrigir" do app já gera
@@ -224,7 +258,8 @@ def _scan_digest(scan: dict) -> str:
 def analyze(body: AnalyzeIn, request: Request):
     ctx = _ctx(request)
     prompt = ANALYZE_PROMPT.format(scan=_scan_digest(body.scan),
-                                   manual=json.dumps(body.manual, ensure_ascii=False) or "{}")
+                                   manual=json.dumps(body.manual, ensure_ascii=False) or "{}",
+                                   extras=_extras_digest(body))
     return _start(lambda: {"markdown": ctx.llm([{"role": "user", "content": prompt}], max_tokens=3500, temperature=0.3)})
 
 
@@ -403,13 +438,25 @@ def _validate_one(ctx: Ctx, item: Question, scope: list[dict[str, str]], scope_s
                 value, vdetail = "sem_sql", "Não chegou a um número (pode ter pedido esclarecimento)."
         r["value_verdict"] = value
         used = [a for a in assets if a["used"]]
+        # Page esperada é definição, não fonte de dados: a falta dela não é "buscou no lugar errado".
+        pages_esp = [a for a in assets if str(a.get("asset", "")).lower().startswith("page:")]
+        dados_esp = [a for a in assets if a not in pages_esp]
+        pages_faltou = [a for a in pages_esp if not a["used"]]
+        dados_ok = not dados_esp or any(a["used"] for a in dados_esp)
+        got = ", ".join(s["label"].split(".")[-1] for s in srcs if s["type"] in ("tabela", "agente")) or "nenhuma fonte de dados"
+        esclareceu = not destaque and caminhos.pediu_esclarecimento(ans.get("text", ""), None)
         parts = []
         if assets:
             if used:
                 parts.append("Usou " + ", ".join(a["label"] + (f" (pelo agente {a['via']})" if a["via"] else "") for a in used) + ".")
-            else:
-                got = ", ".join(s["label"].split(".")[-1] for s in srcs if s["type"] in ("tabela", "agente")) or "nenhuma fonte de dados"
-                parts.append(f"Esperava {', '.join(a['label'] for a in assets)}; usou {got}.")
+            if pages_faltou:
+                parts.append(f"A Page {', '.join(chr(34) + a['label'] + chr(34) for a in pages_faltou)} não foi citada; "
+                             f"ele usou {got}.")
+            if dados_esp and not dados_ok:
+                parts.append(f"Esperava {', '.join(a['label'] for a in dados_esp)}; usou {got}.")
+        if esclareceu:
+            parts.append("O Genie One devolveu uma pergunta em vez de responder: falta contexto (período, área ou "
+                         "definição) que uma Page ou a instrução do workspace pode dar.")
         deprecated = [s["label"].split(".")[-1] for s in srcs if s.get("cert") == "deprecated"]
         if deprecated:
             parts.append("Também consultou tabela depreciada: " + ", ".join(deprecated) + ".")
@@ -418,8 +465,14 @@ def _validate_one(ctx: Ctx, item: Question, scope: list[dict[str, str]], scope_s
         if not assets and value is None:
             verdict = "sem_gabarito"
             parts.append("Sem asset esperado nem SQL: revise a resposta manualmente.")
-        elif assets and not used:
+        elif esclareceu:
+            verdict = "pediu_esclarecimento"
+        elif dados_esp and not dados_ok:
             verdict = "fonte_errada"
+        elif value in ("diferente", "sem_sql"):
+            verdict = value
+        elif pages_faltou:
+            verdict = "page_nao_citada"
         elif value in ("diferente", "sem_sql"):
             verdict = value
         elif not r["official"]:
@@ -459,7 +512,8 @@ def validate(body: ValidateIn, request: Request):
     def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         ok = len([r for r in results if r.get("verdict") == "igual"])
         graded = len([r for r in results if r.get("verdict") in
-                      ("igual", "diferente", "sem_sql", "fonte_errada", "sem_fonte_oficial")])
+                      ("igual", "diferente", "sem_sql", "fonte_errada", "sem_fonte_oficial", "page_nao_citada",
+                       "pediu_esclarecimento")])
         with_assets = [r for r in results if r.get("assets")]
         with_value = [r for r in results if r.get("value_verdict")]
         out = {"results": results, "accuracy": round(100 * ok / graded) if graded else None, "target": body.target,
@@ -545,6 +599,8 @@ class Term(BaseModel):
 class TermsIn(BaseModel):
     terms: list[Term]
     scope: list[dict[str, str]] = Field(default_factory=list)
+    scope_domains: list[dict[str, str]] = Field(default_factory=list)
+    domain_parents: dict[str, str] = Field(default_factory=dict)
     workspace: Workspace = Field(default_factory=Workspace)
 
 
@@ -556,7 +612,8 @@ def terms_check(body: TermsIn, request: Request):
     except DatabricksError as e:
         raise HTTPException(e.status, e.message)
     items = [t.model_dump() for t in body.terms]
-    return _start(lambda: termos.run(ctx, items, body.scope, body.workspace.host, body.workspace.token))
+    return _start(lambda: termos.run(ctx, items, body.scope, body.workspace.host, body.workspace.token,
+                                     body.scope_domains[:50], dict(list(body.domain_parents.items())[:5000])))
 
 
 class Agente(BaseModel):
@@ -658,6 +715,7 @@ def list_pages(request: Request, q: str = ""):
 
 
 class RelatorioIn(BaseModel):
+    anterior: dict | None = None
     scan: dict | None = None
     consumo: dict | None = None
     termos: dict | None = None
@@ -673,7 +731,7 @@ def relatorio_gerar(body: RelatorioIn):
     if n > 600:
         raise HTTPException(400, "Resultados demais para um relatório.")
     try:
-        return relatorio.gerar(body.scan, body.consumo, body.termos, body.validacao)
+        return relatorio.gerar(body.scan, body.consumo, body.termos, body.validacao, anterior=body.anterior)
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         raise HTTPException(400, "Os resultados enviados não estão no formato do app: rode as abas de novo.") from None
 

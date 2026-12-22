@@ -104,3 +104,13 @@ def test_related_page_is_not_a_definition():
 def test_prefixed_titles_define_same_term():
     g = FakeG({"pages": [page("Vivo Pay — Ticket médio", pid="p1"), page("Ticket Médio", pid="p2")], "snippets": []})
     assert termos._one(g, {"term": "ticket médio"}, KINDS, {})["verdict"] == "ambiguo"
+
+
+def test_page_in_other_subject_domain():
+    g = FakeG({"pages": [page("Campanha de Dia das Mães", "domains/varejo", syn=["Dia das Mães"])], "snippets": []})
+    esc = {"ids": ["comercial"], "nomes": ["Comercial"], "pais": {"sub-com": "comercial"}}
+    r = termos._one(g, {"term": "Dia das Mães"}, KINDS, {"domains/varejo": "Retail"}, None, esc)
+    assert r["verdict"] == "page_outro_dominio" and "Retail" in r["detail"] and "Comercial" in r["detail"]
+    g2 = FakeG({"pages": [page("Campanha de Dia das Mães", "domains/sub-com", syn=["Dia das Mães"])], "snippets": []})
+    r2 = termos._one(g2, {"term": "Dia das Mães"}, KINDS, {"domains/sub-com": "Campanhas"}, None, esc)
+    assert r2["verdict"] == "page_oficial"   # subdomínio do Domain do escopo conta como o mesmo assunto

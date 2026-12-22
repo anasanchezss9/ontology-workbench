@@ -6,6 +6,7 @@ import { WorkspaceBox } from './Consumo'
 const VERDICT: Record<string, { label: string; cls: string; Icon: any }> = {
   page_oficial: { label: 'Tem definição oficial', cls: 'ok', Icon: CheckCircle2 },
   page_sem_dominio: { label: 'Page sem Domain', cls: 'parcial', Icon: TriangleAlert },
+  page_outro_dominio: { label: 'Page em Domain de outro assunto', cls: 'parcial', Icon: TriangleAlert },
   page_diferente: { label: 'Veio outra Page, não a esperada', cls: 'parcial', Icon: TriangleAlert },
   ambiguo: { label: 'Mesmo termo, definições diferentes', cls: 'falha', Icon: Split },
   ambiguo_aprendido: { label: 'Aprendido de várias áreas', cls: 'falha', Icon: Split },
@@ -36,7 +37,8 @@ export default function Termos({ scan, cfg, ws, setWs, onResult }: { scan: Scan;
     const terms = parse(text)
     if (!terms.length) return setErr('Informe ao menos um termo.')
     setRunning(true); setErr(''); setRes(null)
-    try { setRes(await job<TermsRes>('/api/terms', { terms, scope: scan.scope, workspace: ws })) } catch (e: any) { setErr(e.message) } finally { setRunning(false) }
+    try { setRes(await job<TermsRes>('/api/terms', { terms, scope: scan.scope, workspace: ws,
+      scope_domains: scan.scope_domains ?? [], domain_parents: scan.domain_parents ?? {} })) } catch (e: any) { setErr(e.message) } finally { setRunning(false) }
   }
   const n = res?.results.length ?? 0
   const amb = (res?.counts.ambiguo ?? 0) + (res?.counts.ambiguo_aprendido ?? 0)
@@ -74,6 +76,7 @@ export default function Termos({ scan, cfg, ws, setWs, onResult }: { scan: Scan;
               <div className="acc-stats">
                 <span><b>{res.counts.page_oficial ?? 0}/{n}</b> com Page num Domain</span>
                 {(res.counts.page_sem_dominio ?? 0) > 0 && <span><b>{res.counts.page_sem_dominio}</b> com Page sem Domain</span>}
+                {(res.counts.page_outro_dominio ?? 0) > 0 && <span><b>{res.counts.page_outro_dominio}</b> com Page em Domain de outro assunto</span>}
                 {(res.counts.page_diferente ?? 0) > 0 && <span><b>{res.counts.page_diferente}</b> com outra Page no lugar da esperada</span>}
                 {(res.counts.erro ?? 0) > 0 && <span><b>{res.counts.erro}</b> com erro na busca</span>}
                 <span><b>{amb}</b> ambíguo(s)</span>

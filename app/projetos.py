@@ -412,6 +412,47 @@ def grupos(pares: list[dict[str, Any]], agentes: list[dict[str, Any]], limiar: i
     return sorted(out, key=lambda g: -len(g["salas"]))
 
 
+_AMB = {"dev": "dev", "desenv": "dev", "develop": "dev", "hml": "hml", "hom": "hml", "homolog": "hml", "qa": "hml",
+        "stg": "hml", "staging": "hml", "uat": "hml", "prd": "prd", "prod": "prd", "producao": "prd", "test": "teste",
+        "teste": "teste", "sandbox": "dev"}
+_AMB_RE = re.compile(r"[\s_\-·(\[]*\b(" + "|".join(sorted(_AMB, key=len, reverse=True)) + r")\b[)\]]*", re.I)
+
+
+def _ambiente(a: dict[str, Any]) -> str:
+    """Ambiente da sala pelo título ou, se não disser, pelos schemas que ela lê (bricksstore_dev)."""
+    m = _AMB_RE.search(a.get("title") or "")
+    if m:
+        return _AMB[m.group(1).lower()]
+    for t in a.get("tabelas") or []:
+        for parte in t.split(".")[:2]:
+            for tok in re.split(r"[_\-]", parte.lower()):
+                if tok in _AMB:
+                    return _AMB[tok]
+    return ""
+
+
+def copias_ambiente(agentes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A mesma sala em ambientes diferentes (dev, hml, prd): o mesmo título sem o marcador de ambiente e os
+    mesmos nomes de tabela. Para o negócio, só a de produção deveria estar visível."""
+    por: dict[str, list[dict[str, Any]]] = {}
+    for a in agentes:
+        base = re.sub(r"\s+", " ", _AMB_RE.sub(" ", a.get("title") or "")).strip(" -·").lower()
+        if base:
+            por.setdefault(base, []).append(a)
+    out = []
+    for base, xs in por.items():
+        if len(xs) < 2:
+            continue
+        nomes = [{t.split(".")[-1] for t in x.get("tabelas") or []} for x in xs]
+        if nomes[0] and not all(n & nomes[0] for n in nomes[1:]):
+            continue
+        salas = [{"space_id": x["space_id"], "title": x["title"], "nota": x["nota"], "ambiente": _ambiente(x) or "?"}
+                 for x in sorted(xs, key=lambda x: x["title"])]
+        out.append({"assunto": xs[0]["title"], "salas": salas,
+                    "ambientes": sorted({x["ambiente"] for x in salas})})
+    return sorted(out, key=lambda g: -len(g["salas"]))
+
+
 def _sem_repetir(perguntas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     vistos, out = set(), []
     for p in perguntas:
@@ -595,6 +636,7 @@ def executar(ctx: Ctx, p: dict[str, Any], f: Ferramentas, progresso: Callable[[s
         out["agentes"] = agentes
         pares = concorrentes(agentes, limiar=0.6, limite=None)
         out["grupos"] = grupos(pares, agentes)
+        out["copias"] = copias_ambiente(agentes)
         out["concorrentes"] = []
         # Amostra de roteamento: um benchmark de cada um dos agentes mais prontos (o que o negócio mais usaria).
         detm = {d["space_id"]: d for d in det}
@@ -620,6 +662,7 @@ def executar(ctx: Ctx, p: dict[str, Any], f: Ferramentas, progresso: Callable[[s
         summary["sem_descricao"] = sum(1 for x in todos if len((x.get("description") or "").strip()) < 40)
         summary["medidas"] = len(agentes)
         summary["concorrentes"] = len(out["grupos"])
+        summary["copias"] = len(out["copias"])
 
     out["elapsed_s"] = round(time.time() - t0, 1)
     summary["elapsed_s"] = out["elapsed_s"]
@@ -693,19 +736,25 @@ def conclusao(mode: str, s: dict[str, Any], out: dict[str, Any]) -> tuple[str, l
                 acoes.append(f"Completar em {a['title']}: {_lista(falta, 4)}.")
     elif mode == "ambiente":
         gs = out.get("grupos") or []
-        frase = (f"{s.get('agentes', 0)} sala(s) visível(is); {s.get('sem_descricao', 0)} sem descrição útil e "
-                 f"{len(gs)} assunto(s) com mais de uma sala.")
+        cs = out.get("copias") or []
+        frase = (f"{s.get('agentes', 0)} sala(s) visível(is); {s.get('sem_descricao', 0)} sem descrição útil, "
+                 f"{len(gs)} assunto(s) com mais de uma sala e {len(cs)} sala(s) repetida(s) em mais de um ambiente.")
         if s.get("com_alvo"):
             frase += f" Na amostra, o Genie One respondeu {s.get('roteadas', 0)} de {s['com_alvo']} pergunta(s) pela sala de origem."
         for g in gs[:3]:
             acoes.append(f"Escolher a oficial entre {len(g['salas'])} salas ({_lista([x['title'] for x in g['salas']], 2)}): "
                          f"em geral, {g['mais_pronta']}; deprecar as outras.")
+        for c in cs[:2]:
+            acoes.append(f"\"{c['assunto']}\" existe em {len(c['salas'])} ambientes ({', '.join(c['ambientes'])}): deixe "
+                         "visível para o negócio só a de produção e tire o compartilhamento das de dev e homologação.")
         piores = [a for a in (out.get("agentes") or []) if a["nota"] < 50][:3]
         if piores:
             acoes.append(f"Completar o cadastro das menos prontas: {_lista([a['title'] for a in piores])}.")
         ruins = [c for c in (out.get("consumo") or {}).get("checks") or [] if c.get("status") in ("falha", "parcial")]
         for c in ruins[:2]:
-            acoes.append(f"Workspace de consumo, {c['id']}: {c['title'].lower()}.")
+            como = (c.get("how") or c.get("summary") or "").split(". ")[0].rstrip(".")
+            acoes.append(f"Workspace de consumo ({c['id']}, {c['title']}): {como}." if como else
+                         f"Workspace de consumo ({c['id']}): revise \"{c['title']}\".")
     else:
         frase = f"Nota {s.get('nota')} nas 6 camadas."
         if s.get("com_gabarito"):

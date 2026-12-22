@@ -112,8 +112,17 @@ def _page_detail(ctx: Ctx, name: str, cache: dict[str, dict], lock) -> dict[str,
     return d
 
 
+def _topo(did: str, pais: dict[str, str]) -> str:
+    did = (did or "").removeprefix("domains/")
+    vistos = set()
+    while did in pais and pais[did] and did not in vistos:
+        vistos.add(did)
+        did = str(pais[did]).removeprefix("domains/")
+    return did
+
+
 def _one(g: GenieOne, item: dict[str, str], kinds: dict[str, str], domains: dict[str, str],
-         detalhe=None) -> dict[str, Any]:
+         detalhe=None, escopo: dict[str, Any] | None = None) -> dict[str, Any]:
     term = (item.get("term") or "").strip()
     question = (item.get("question") or "").strip() or f"O que é {term} e como é calculado?"
     expected = (item.get("expected") or "").strip()
@@ -136,6 +145,7 @@ def _one(g: GenieOne, item: dict[str, str], kinds: dict[str, str], domains: dict
                 syn = syn or d.get("synonyms") or []
         dom_name = "" if _sem_dominio(dom) else domains.get(dom, domains.get(dom.split("/")[-1], dom))
         pages.append({"title": title, "id": p.get("name") or "", "domain": dom_name, "domain_checked": conferido,
+                      "domain_id": "" if _sem_dominio(dom) else dom,
                       "area": dom_name or _area(title), "description": desc[:300], "synonyms": syn,
                       "match": match, "related": related})
     snippets = []
@@ -175,7 +185,14 @@ def _one(g: GenieOne, item: dict[str, str], kinds: dict[str, str], domains: dict
                          "pode usar a da outra área.")
     elif hits:
         p = hits[0]
-        if p["domain"]:
+        tops = {_topo(x, (escopo or {}).get("pais") or {}) for x in (escopo or {}).get("ids") or []}
+        fora = bool(p["domain"] and tops and _topo(p.get("domain_id", ""), (escopo or {}).get("pais") or {}) not in tops)
+        if fora:
+            verdict = "page_outro_dominio"
+            parts.append(f"A Page \"{p['title']}\" está no Domain {p['domain']}, que não é o Domain dos ativos avaliados "
+                         f"({', '.join((escopo or {}).get('nomes') or [])}). O Genie One pode não ligar a definição ao "
+                         "assunto certo, ou usá-la em outro.")
+        elif p["domain"]:
             verdict = "page_oficial"
             parts.append(f"Definição oficial: Page \"{p['title']}\" no Domain {p['domain']}. Confira se é o Domain "
                          "do dono do termo.")
@@ -209,7 +226,7 @@ def _one(g: GenieOne, item: dict[str, str], kinds: dict[str, str], domains: dict
         verdict = "nada"
         parts.append("A Ontology não devolveu nada para o termo: o Genie One vai adivinhar pelo nome das colunas.")
     if expected:
-        if not exp_hit and verdict in ("page_oficial", "page_sem_dominio"):
+        if not exp_hit and verdict in ("page_oficial", "page_sem_dominio", "page_outro_dominio"):
             verdict = "page_diferente"
             parts = [f"Para \"{term}\", a Ontology devolve a Page \"{hits[0]['title']}\", não a esperada ({expected})."]
         elif not exp_hit:
@@ -220,6 +237,8 @@ def _one(g: GenieOne, item: dict[str, str], kinds: dict[str, str], domains: dict
 
 HOW = {
     "page_oficial": "",
+    "page_outro_dominio": ("Confira com o dono do termo: se a Page é deste assunto, mova-a para o Domain dos ativos "
+                           "avaliados; se é de outra área, crie a Page deste assunto com a área no título."),
     "page_sem_dominio": "Ligue a Page ao Domain do dono do termo no Discover; sem Domain ela não entra no contexto do assunto.",
     "page_diferente": ("Se a esperada existe, confira se está publicada e no Domain certo, e tire o termo dos "
                        "sinônimos da outra Page para as duas não competirem."),
@@ -236,7 +255,8 @@ HOW = {
 
 
 def run(ctx: Ctx, terms: list[dict[str, str]], scope: list[dict[str, str]], ws_host: str = "",
-        token: str = "") -> dict[str, Any]:
+        token: str = "", scope_domains: list[dict[str, str]] | None = None,
+        domain_parents: dict[str, str] | None = None) -> dict[str, Any]:
     items = [t for t in terms if (t.get("term") or "").strip()][:MAX_TERMS]
     if not items:
         raise ValueError("Informe ao menos um termo.")
@@ -250,10 +270,13 @@ def run(ctx: Ctx, terms: list[dict[str, str]], scope: list[dict[str, str]], ws_h
     domains = _domains(g0)
     cache: dict[str, dict] = {}
     lock = threading.Lock()
+    escopo = {"ids": [d["id"] for d in scope_domains or [] if d.get("id")],
+              "nomes": [d.get("name") or d["id"] for d in scope_domains or [] if d.get("id")],
+              "pais": domain_parents or {}}
 
     def one(item):
         g = GenieOne(ctx, target)
-        res = _one(g, item, kinds, domains, lambda n: _page_detail(ctx, n, cache, lock))
+        res = _one(g, item, kinds, domains, lambda n: _page_detail(ctx, n, cache, lock), escopo)
         res["how"] = HOW.get(res["verdict"], "")
         return res
 

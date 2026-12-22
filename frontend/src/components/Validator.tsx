@@ -11,6 +11,8 @@ const MAX_QUESTIONS = 15
 const VERDICT: Record<string, { label: string; cls: string; Icon: any }> = {
   igual: { label: 'Certo, com fonte oficial', cls: 'ok', Icon: CheckCircle2 },
   fonte_errada: { label: 'Buscou no lugar errado', cls: 'falha', Icon: XCircle },
+  page_nao_citada: { label: 'Não citou a Page esperada', cls: 'parcial', Icon: TriangleAlert },
+  pediu_esclarecimento: { label: 'Pediu esclarecimento', cls: 'parcial', Icon: TriangleAlert },
   sem_fonte_oficial: { label: 'Certo, mas de fonte não oficial', cls: 'parcial', Icon: TriangleAlert },
   diferente: { label: 'Número diferente do gabarito', cls: 'falha', Icon: XCircle },
   sem_sql: { label: 'Não chegou a um número', cls: 'falha', Icon: XCircle },

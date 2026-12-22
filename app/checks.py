@@ -1490,6 +1490,9 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
         "reached_layer": reached,
         "layers": layers,
         "checks": checks,
+        # Domains dos ativos do escopo (e a árvore de Domains), para a aba Termos dizer se a Page está no Domain certo.
+        "scope_domains": [{"id": x, "name": dom_label(x)} for x in sorted(used_top)],
+        "domain_parents": {k: v.get("parent_domain_id") for k, v in dom_by_id.items() if v.get("parent_domain_id")},
         # Domains e Pages saem do checklist manual quando a API respondeu (L2.5 e L2.6).
         "manual": [m for m in MANUAL_ITEMS if not (m["id"] == "M2.1" and domains_ok)
                    and not (m["id"] == "M2.2" and domains_ok and pages_ok)],
