@@ -45,6 +45,8 @@ resources:
         - serving.serving-endpoints
         # Genie One pelo MCP gerenciado (system.ai.genie_one_mcp) na aba Validar.
         - ai-gateway
+        # Chat do Genie One (aba Caminhos, canal "Passo a passo").
+        - genie
       resources:
         - name: sql-warehouse
           sql_warehouse:

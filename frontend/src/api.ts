@@ -5,6 +5,7 @@ export interface Check {
   id: string; layer: number; title: string; practice: string; score: number | null; status: Status
   summary: string; evidence: Evidence[]; evidence_total: number; fix: string | null; how: string
   impact?: string
+  canais?: { canal: string; cliente: string; workspace: string; total: number; bruta: number; downs: number; erros: number }[]
 }
 export interface Benchmark { space_id: string; title: string; question: string; sql: string }
 export interface Layer { layer: number; name: string; description: string; score: number | null; checks: number }
@@ -27,8 +28,24 @@ export interface Scan {
 }
 export interface Config {
   warehouse_configured: boolean; llm_endpoint: string; default_schemas: string[]; default_space: string
-  user: string; obo: boolean; history: boolean
+  user: string; obo: boolean; history: boolean; host?: string
 }
+// Onde perguntar. Vazio = workspace do app com o seu login. O token fica só na memória da aba (nunca é salvo).
+export interface Workspace { host: string; token: string }
+export const emptyWs = (): Workspace => ({ host: '', token: '' })
+export const wsLabel = (w: Workspace) => (w.host.trim() ? w.host.replace(/^https?:\/\//, '').replace(/\/$/, '') : 'workspace do app')
+export interface ConsumoCheck { id: string; title: string; practice: string; score: number | null; status: Status; summary: string; evidence: Evidence[]; how: string }
+export interface Consumo {
+  workspace: string; workspace_id: string; identity: string; remote: boolean; persona: boolean; score: number | null
+  checks: ConsumoCheck[]; spaces: { space_id: string; title: string; description: string }[]; elapsed_s: number
+}
+export interface TermPage { title: string; id: string; domain: string; area: string; description: string; synonyms: string[]; match: boolean; related?: boolean }
+export interface TermSnippet { headline: string; type: string; asset: string; asset_type: string; scope: string; match: boolean }
+export interface TermResult {
+  term: string; question: string; expected: string; verdict: string; detail: string; how?: string
+  pages: TermPage[]; snippets: TermSnippet[]; expected_found?: boolean | null
+}
+export interface Terms { results: TermResult[]; workspace: string; domains: number; counts: Record<string, number>; official_pct: number | null }
 export type Visibility = 'private' | 'shared'
 export interface ScanMeta {
   id: number; created_at: string; owner: string; mine: boolean; visibility: Visibility; identity: string
@@ -41,19 +58,20 @@ export interface Proposal { object: string; statements: string[]; note: string; 
 export interface ValResult {
   question: string; expected_sql: string; genie_sql?: string; genie_text?: string; genie_status?: string
   verdict: 'igual' | 'diferente' | 'sem_sql' | 'erro' | 'sem_gabarito' | 'fonte_errada' | 'sem_fonte_oficial'; detail: string
-  target?: 'one' | 'agent'; deep_link?: string
+  target?: 'one' | 'agent'; deep_link?: string; workspace?: string; conversation_id?: string
+  agent?: ValResult
   sources?: { type: 'tabela' | 'agente' | 'page' | 'conhecimento'; name: string; label: string; scope: string; cert?: string }[]
   source_flag?: 'escopo' | 'fora' | 'bruta' | 'desconhecida'
   expected_assets?: string[]; assets?: { asset: string; used: boolean; via: string; label: string }[]
   official?: boolean; value_verdict?: string | null
 }
 export interface ValSummary {
-  results: ValResult[]; accuracy: number | null; target: 'one' | 'agent'
+  results: ValResult[]; accuracy: number | null; target: 'one' | 'agent' | 'ambos'; workspace?: string; agent_accuracy?: number | null
   assets_ok?: number; assets_total?: number; official_ok?: number; value_ok?: number; value_total?: number
   _history?: ValMeta | { error: string }
 }
 export interface ValMeta {
-  id: number; created_at: string; target: 'one' | 'agent'; space_id: string | null; scope_schemas: string[]
+  id: number; created_at: string; target: 'one' | 'agent' | 'ambos'; space_id: string | null; scope_schemas: string[]
   questions: number; accuracy: number | null
   summary: {
     assets_ok?: number; assets_total?: number; official_ok?: number; value_ok?: number; value_total?: number
@@ -75,12 +93,15 @@ export async function api<T = any>(path: string, body?: unknown, method?: 'PATCH
   return j as T
 }
 
-export async function job<T = any>(path: string, body: unknown, onProgress?: (p: string) => void): Promise<T> {
+export async function job<T = any>(path: string, body: unknown, onProgress?: (p: string) => void,
+  onPartial?: (items: any[]) => void): Promise<T> {
   const { job_id } = await api<{ job_id: string }>(path, body)
+  let seen = 0
   for (;;) {
     await new Promise((r) => setTimeout(r, 1500))
     const j = await api(`/api/jobs/${job_id}`)
     if (onProgress && j.progress) onProgress(j.progress)
+    if (onPartial && Array.isArray(j.partial) && j.partial.length > seen) { seen = j.partial.length; onPartial(j.partial) }
     if (j.state === 'done') return j.result as T
     if (j.state === 'error') throw new Error(j.error)
   }

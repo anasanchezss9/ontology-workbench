@@ -6,7 +6,7 @@ import type { Passo } from './components/Roteiro'
 export const PASSOS: Passo[] = [
   {
     aba: 'inicio', alvos: ['hero-camadas', 'camadas'], tipo: 'leitura', tempo: '2 min', titulo: 'O problema',
-    fala: 'O Genie Ontology funciona no primeiro dia. Mas, se o Genie One está lendo a bronze, se ninguém sabe o que é vl_aux_25 e se “receita” tem três definições, a resposta sai errada e o usuário perde a confiança. O guia da Databricks organiza o que precisa estar certo em 6 camadas.',
+    fala: 'A Unity Ontology funciona no primeiro dia. Mas, se o Genie One está lendo a bronze, se ninguém sabe o que é vl_aux_25 e se “receita” tem três definições, a resposta sai errada e o usuário perde a confiança. O guia da Databricks organiza o que precisa estar certo em 6 camadas.',
   },
   {
     aba: 'inicio', alvos: ['setup', 'rodar-de-novo'], tipo: 'escrita', tempo: '1 min', titulo: 'Rodar o scan',
@@ -52,7 +52,7 @@ export const PASSOS: Passo[] = [
   },
   {
     aba: 'val', alvos: ['val-resultado', 'val-rodar'], tipo: 'leitura', tempo: '1 min', titulo: 'De onde veio cada resposta',
-    fala: 'Cada resposta mostra de onde veio: Genie Agent, tabelas e Pages, marcadas como do domínio, fora dele ou da camada bruta. No workspace de demo, o Genie One responde com outros domínios parecidos: é o Genie Ontology escolhendo a fonte, e é isso que as camadas 1 a 4 ajudam a direcionar.',
+    fala: 'Cada resposta mostra de onde veio: Genie Agent, tabelas e Pages, marcadas como do domínio, fora dele ou da camada bruta. No workspace de demo, o Genie One responde com outros domínios parecidos: é a Unity Ontology escolhendo a fonte, e é isso que as camadas 1 a 4 ajudam a direcionar.',
   },
   {
     aba: 'val', alvos: ['val-alvo'], tipo: 'escrita', tempo: '1 min', titulo: 'Comparar com o Genie Agent',

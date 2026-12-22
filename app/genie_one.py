@@ -1,7 +1,7 @@
 """
 Genie One pelo MCP gerenciado do Unity Gateway (system.ai.genie_one_mcp).
 
-É no Genie One que o Genie Ontology decide onde buscar: qual Genie Agent, tabela ou Page usar.
+É no Genie One que a Unity Ontology decide onde buscar: qual Genie Agent, tabela ou Page usar.
 Por isso a validação pergunta a ele, e não só a um Genie Agent, e registra de onde veio a resposta.
 Sempre com o token de quem está logado: a resposta depende do que essa pessoa enxerga.
 """
@@ -18,19 +18,60 @@ import requests
 from core import Ctx, DatabricksError, host
 
 MCP_PATH = "/ai-gateway/mcp-services/system.ai.genie_one_mcp"
+# Só hosts de workspace Databricks: o app não chama endereços arbitrários com o token informado.
+WS_HOST_RE = re.compile(r"^https://[a-z0-9][a-z0-9\-.]*\.(cloud\.databricks\.com|azuredatabricks\.net|"
+                        r"gcp\.databricks\.com|cloud\.databricks\.us|databricks\.azure\.us)$", re.I)
+
+
+class Target:
+    """Workspace onde perguntar. Sem host, é o workspace do app com o login de quem abriu o app (OBO).
+    Com host e token, é outro workspace (o de consumo) com a identidade dona do token, que pode ser a
+    persona de um diretor. O token só vive na requisição: não vai para o histórico nem para o log."""
+
+    def __init__(self, ctx: Ctx, ws_host: str = "", token: str = ""):
+        ws_host = (ws_host or "").strip().rstrip("/")
+        if ws_host and not ws_host.startswith("http"):
+            ws_host = f"https://{ws_host}"
+        if ws_host and ws_host.lower() != host().lower():
+            if not WS_HOST_RE.match(ws_host):
+                raise DatabricksError(400, "Host do workspace de consumo inválido. Use https://<workspace>.cloud.databricks.com.")
+            if not (token or "").strip():
+                raise DatabricksError(400, "Informe um token do workspace de consumo para perguntar lá.")
+            self.host, self.token, self.remote = ws_host, token.strip(), True
+        else:
+            if not ctx.user_token and not (token or "").strip():
+                raise DatabricksError(401, "O teste no Genie One exige o login do usuário (OBO).")
+            self.host = host()
+            self.token = (token or "").strip() or ctx.user_token
+            self.remote = False
+            if not (token or "").strip():
+                ctx._mark("user")
+        self.persona = bool((token or "").strip())
+
+    def label(self) -> str:
+        where = self.host.replace("https://", "")
+        return f"{where} ({'token informado' if self.persona else 'seu login'})"
+
+    def api(self, method: str, path: str, **kw) -> dict[str, Any]:
+        r = requests.request(method, f"{self.host}{path}", headers={"Authorization": f"Bearer {self.token}"},
+                             timeout=kw.pop("timeout", 60), **kw)
+        if r.status_code >= 400:
+            raise DatabricksError(r.status_code, f"{path}: {r.text[:300]}")
+        self.org_id = r.headers.get("x-databricks-org-id") or getattr(self, "org_id", "")
+        return json.loads(r.text, strict=False) if r.text else {}
 LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 TABLE_SQL_RE = re.compile(r"\b(?:from|join)\s+(`?[\w\-]+`?\.`?[\w\-]+`?\.`?[\w\-]+`?)", re.I)
 BR_NUM_RE = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$|^-?\d+,\d+$")
 
 
 class GenieOne:
-    def __init__(self, ctx: Ctx):
-        if not ctx.user_token:
-            raise DatabricksError(401, "O teste no Genie One exige o login do usuário (OBO).")
-        self.token = ctx.user_token
+    def __init__(self, ctx: Ctx, target: Target | None = None):
+        self.target = target or Target(ctx)
+        self.token = self.target.token
+        self.host = self.target.host
         self.sid: str | None = None
+        self.org_id = ""
         self._id = 0
-        ctx._mark("user")
         self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                  "clientInfo": {"name": "ontology-workbench", "version": "1"}})
 
@@ -40,11 +81,12 @@ class GenieOne:
                    "Accept": "application/json, text/event-stream"}
         if self.sid:
             headers["Mcp-Session-Id"] = self.sid
-        r = requests.post(f"{host()}{MCP_PATH}", headers=headers, timeout=120,
+        r = requests.post(f"{self.host}{MCP_PATH}", headers=headers, timeout=120,
                           json={"jsonrpc": "2.0", "id": self._id, "method": method, "params": params})
         if r.status_code >= 400:
             raise DatabricksError(r.status_code, f"Genie One (MCP): {r.text[:300]}")
         self.sid = r.headers.get("mcp-session-id") or self.sid
+        self.org_id = r.headers.get("x-databricks-org-id") or self.org_id
         m = re.search(r"^data: (\{.*\})\s*$", r.text, re.M)
         out = json.loads(m.group(1) if m else r.text)
         if out.get("error"):
@@ -79,7 +121,16 @@ class GenieOne:
             queries.append(q)
         text = s.get("final_answer") or ""
         return {"status": s.get("status"), "text": text, "deep_link": s.get("deep_link") or "",
-                "queries": queries, "tables_md": markdown_tables(text), "links": LINK_RE.findall(text)}
+                "queries": queries, "tables_md": markdown_tables(text), "links": LINK_RE.findall(text),
+                "conversation_id": conv or "", "workspace": self.target.label(), "workspace_id": self.org_id}
+
+    def tools(self) -> list[str]:
+        return [t.get("name", "") for t in (self._rpc("tools/list", {}).get("tools") or [])]
+
+    def search(self, question: str, query: str, max_results: int = 8) -> dict[str, Any]:
+        """O que a Unity Ontology devolve para um termo: snippets aprendidos (com o ativo de origem) e Pages."""
+        return self._tool("ontology_search", {"user_question": question, "search_query": query,
+                                              "max_results": max_results})
 
 
 def _br(v: str) -> str:
@@ -187,15 +238,21 @@ def enrich(ctx: Ctx, srcs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def match_assets(expected: list[str], srcs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Para cada asset esperado (tabela, metric view ou genie:<id ou título>), se o Genie One o usou e como."""
+    """Para cada asset esperado (tabela, metric view, genie:<id ou título> ou page:<título>), se o Genie One o usou e como."""
     agents = [s for s in srcs if s["type"] == "agente"]
+    pages = [s for s in srcs if s["type"] == "page"]
     tables = {s["name"] for s in srcs if s["type"] == "tabela"}
     out = []
     for e in expected:
         key = e.strip().lower()
         if not key:
             continue
-        if key.startswith("genie:"):
+        if key.startswith("page:"):
+            ref = key[5:].strip()
+            hit = next((pg for pg in pages if ref and (ref in pg["label"].lower() or pg["label"].lower() in ref
+                                                       or ref in pg["name"].lower())), None)
+            out.append({"asset": e, "used": bool(hit), "via": "", "label": hit["label"] if hit else e[5:].strip()})
+        elif key.startswith("genie:"):
             ref = key[6:]
             hit = next((a for a in agents if ref in (a["name"].lower(), a["label"].lower())), None)
             out.append({"asset": e, "used": bool(hit), "via": "", "label": hit["label"] if hit else e[6:]})

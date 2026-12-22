@@ -99,7 +99,7 @@ export default function OntologyMap({ scan }: { scan: Scan }) {
       <div className="map-head">
         <div>
           <h3>Mapa do domínio</h3>
-          <p>Como o Genie Ontology enxerga este domínio: tabelas, relacionamentos e quem consome cada uma.</p>
+          <p>Como a Unity Ontology enxerga este domínio: tabelas, relacionamentos e quem consome cada uma.</p>
         </div>
         <div className="map-stats">
           <span className="ms bad">{missing} relacionamento(s) sem FK</span>

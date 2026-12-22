@@ -1,6 +1,11 @@
-import { ClipboardCheck, Download, History as HistoryIcon, LayoutDashboard, ListChecks, Lock, Play, RefreshCw, Route, Stethoscope, Users, Wand2 } from 'lucide-react'
+import { Boxes, Building2, ClipboardCheck, Download, FileText, GitFork, Search, History as HistoryIcon, LayoutDashboard, ListChecks, Lock, Play, RefreshCw, Route, Stethoscope, Users, Wand2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Config, SavedScan, Scan, ScanHistory, ScanMeta, Visibility, api, job } from './api'
+import { Config, Consumo as ConsumoRes, SavedScan, Scan, ScanHistory, ScanMeta, Terms, ValSummary, Visibility, Workspace, api, emptyWs, job } from './api'
+import Consumo from './components/Consumo'
+import Caminhos from './components/Caminhos'
+import Projetos from './components/Projetos'
+import Relatorio from './components/Relatorio'
+import Termos from './components/Termos'
 import ScanDiff from './components/Compare'
 import Diagnostics from './components/Diagnostics'
 import { AiPlan, Checklist, ScanProgress, Toast, Toasts, loadManual } from './components/Extras'
@@ -13,10 +18,11 @@ import { gravarRoteiroNaUrl, lerRoteiroDaUrl, Roteiro } from './components/Rotei
 import Validator from './components/Validator'
 import { PASSOS } from './roteiro'
 
-type Tab = 'overview' | 'diag' | 'val' | 'fix' | 'plan' | 'man' | 'hist'
+type Tab = 'overview' | 'diag' | 'cons' | 'termos' | 'cam' | 'val' | 'fix' | 'rel' | 'plan' | 'man' | 'hist'
 const TABS: [Tab, string, any][] = [
-  ['overview', 'Visão geral', LayoutDashboard], ['diag', 'Diagnóstico', Stethoscope], ['val', 'Validar no Genie', ClipboardCheck],
-  ['fix', 'Corrigir', Wand2], ['plan', 'Plano com IA', null], ['man', 'Checklist manual', ListChecks], ['hist', 'Scans anteriores', HistoryIcon],
+  ['overview', 'Visão geral', LayoutDashboard], ['diag', 'Diagnóstico', Stethoscope], ['cons', 'Workspace de consumo', Building2],
+  ['termos', 'Termos na Ontology', Search], ['cam', 'Caminhos', GitFork], ['val', 'Validar no Genie', ClipboardCheck],
+  ['fix', 'Corrigir', Wand2], ['rel', 'Relatório de ações', FileText], ['plan', 'Plano com IA', null], ['man', 'Checklist manual', ListChecks], ['hist', 'Scans anteriores', HistoryIcon],
 ]
 const LAYERS = ['Fundação', 'Metadados', 'Semântica', 'Ativos', 'Governança', 'Avaliação']
 
@@ -51,12 +57,25 @@ export default function App() {
   const [meta, setMeta] = useState<ScanMeta | null>(null)
   const [fromHistory, setFromHistory] = useState(false)
   const [share, setShare] = useState(false)
+  // Workspace de consumo e token da persona: só em memória, compartilhados pelas abas de consumo, termos e validação.
+  const [ws, setWs] = useState<Workspace>(emptyWs)
+  // Resultados das abas de consumo, termos e validação, para o relatório de ações.
+  const [consumoRes, setConsumoRes] = useState<ConsumoRes | null>(null)
+  const [termosRes, setTermosRes] = useState<Terms | null>(null)
+  const [valRes, setValRes] = useState<ValSummary | null>(null)
+  // Abas já abertas ficam montadas (escondidas): trocar de aba não perde o que estava rodando nem o resultado.
+  const [visitadas, setVisitadas] = useState<Set<Tab>>(() => new Set())
+  useEffect(() => { setVisitadas((v) => (v.has(tab) ? v : new Set(v).add(tab))) }, [tab])
+  const [view, setView] = useState<'scan' | 'projetos'>(() => (new URLSearchParams(location.search).get('view') === 'projetos' ? 'projetos' : 'scan'))
 
   const toast = useCallback((msg: string, tone: 'ok' | 'bad' = 'ok') => {
     const id = Date.now() + Math.random()
     setToasts((t) => [...t, { id, msg, tone }])
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4800)
   }, [])
+
+  const manter = (id: Tab, node: React.ReactNode) =>
+    visitadas.has(id) || tab === id ? <div key={id} hidden={tab !== id}>{node}</div> : null
 
   const loadHistory = useCallback(async (): Promise<ScanHistory | null> => {
     setHistLoading(true)
@@ -189,9 +208,13 @@ export default function App() {
           <DatabricksMark size={22} />
           <span className="brand-sep" />
           <OntologyMark size={26} />
-          <div><b>Ontology Workbench</b><small>prontidão para o Genie Ontology</small></div>
+          <div><b>Ontology Workbench</b><small>prontidão para a Unity Ontology e o Genie One</small></div>
         </div>
         <div className="top-right">
+          <button className={`btn-roteiro ${view === 'projetos' ? 'sel' : ''}`} id="nav-projetos" title="Projetos de avaliação: domínio, lançamento de Genie Agents ou ambiente inteiro"
+            onClick={() => setView(view === 'projetos' ? 'scan' : 'projetos')}>
+            <Boxes size={15} /> {view === 'projetos' ? 'Scan de domínio' : 'Projetos'}
+          </button>
           <button className={`btn-roteiro ${roteiro ? 'sel' : ''}`} id="roteiro" title="Demo guiada: o passo, a fala e o que clicar"
             onClick={() => { if (roteiro) { setRoteiro(false); setFocusCheck(null) } else { irParaPasso(1); setRoteiro(true) } }}>
             <Route size={15} /> Roteiro
@@ -201,23 +224,35 @@ export default function App() {
         </div>
       </header>
 
-      {!scan && (
+      {view === 'projetos' && cfg && (
+        <main className="proj-main">
+          <Projetos cfg={cfg} ws={ws} setWs={setWs} onAbrirDominio={(sch, sps) => {
+            setSchemas(sch.join('\n')); setSpaces(sps.join('\n')); setScan(null); setView('scan')
+          }} />
+        </main>
+      )}
+
+      {view === 'scan' && !scan && (
         <section className="hero">
           <OntologyBackdrop />
           <div className="hero-inner">
             <div className="hero-copy">
-              <div className="kicker"><GenieMark size={16} /> Genie Ontology · Genie One</div>
-              <h1>O seu domínio está pronto para o <span>Genie Ontology</span>?</h1>
+              <div className="kicker"><GenieMark size={16} /> Unity Ontology · Genie One · MCP</div>
+              <h1>O seu domínio está pronto para a <span>Unity Ontology</span>?</h1>
               <p>Nota, diagnóstico e correção nas 6 camadas do guia <i>Operationalizing Genie Ontology in Your Data Stack</i>,
-                a partir do que o Unity Catalog, o lineage e o Genie mostram de verdade.</p>
+                a partir do que o Unity Catalog, o lineage e o Genie mostram de verdade. E o workspace de onde o negócio
+                pergunta, inclusive pelo Claude, pelo MCP.</p>
               <div className="layer-pills" data-tour="hero-camadas">{LAYERS.map((l, i) => <span key={l}><b>{i}</b>{l}</span>)}</div>
             </div>
             {scanning ? <ScanProgress startedAt={scanning} /> : (
               <div className="setup-card" data-tour="setup">
                 <label>Schemas do domínio <small>catalogo.schema ou catalogo.*, um por linha</small></label>
-                <textarea id="schemas" rows={4} value={schemas} onChange={(e) => setSchemas(e.target.value)} />
-                <div className="hint">Inclua bronze e silver para medir a exposição da camada bruta.</div>
-                <label>Genie Agents do domínio <small>opcional</small></label>
+                <textarea id="schemas" rows={4} value={schemas} onChange={(e) => setSchemas(e.target.value)}
+                  placeholder={'vendas.gold\nvendas.silver\nvendas.bronze'} />
+                <div className="hint">Comece por um domínio piloto. Inclua a bronze e a silver dele: é assim que o scan mede se o Genie
+                  pode responder com a camada bruta. O nome define o que é curado (gold, ouro…) e o que é bruto (bronze, silver, raw, stg…);
+                  dá para inverter depois.</div>
+                <label>Genie Agents do domínio <small>opcional: IDs dos agentes que o scan deve avaliar além dos que ele já encontra pelo uso</small></label>
                 <input id="spaces" value={spaces} onChange={(e) => setSpaces(e.target.value)} placeholder="01f0…" />
                 {cfg?.history && (
                   <label className="share-opt">
@@ -226,6 +261,8 @@ export default function App() {
                   </label>
                 )}
                 <button className="btn btn-lava big" id="run" onClick={runScan}><Play size={18} /> Rodar scan</button>
+                <button className="link-btn proj-link" id="hero-projetos" onClick={() => setView('projetos')}>
+                  <Boxes size={14} /> Ou crie um projeto de avaliação: domínio, lançamento de Genie Agents ou ambiente inteiro</button>
                 {err && <div className="err">{err}</div>}
               </div>
             )}
@@ -236,7 +273,7 @@ export default function App() {
         </section>
       )}
 
-      {scan && (
+      {view === 'scan' && scan && (
         <>
           <div className="scopebar">
             <div className="scope-chips" data-tour="escopo">
@@ -264,7 +301,7 @@ export default function App() {
                   {allChips ? 'recolher' : `ver os ${scan.scope.length} schemas`}
                 </button>
               )}
-              <span className="identity">lido como <b>{scan.identity}</b> · {scan.elapsed_s}s</span>
+              <span className="identity" title="O scan só enxerga o que esta identidade enxerga, que é o que o Genie One enxerga quando ela pergunta">lido como <b>{scan.identity}</b> · {scan.elapsed_s}s</span>
               {meta && (
                 <span className="identity saved" id="saved-info">
                   {fromHistory ? <>scan salvo de <b>{when(meta.created_at)}</b> ({ago(meta.created_at)}){meta.mine ? '' : <> · por <b>{meta.owner}</b></>}</> : 'salvo no histórico'}
@@ -320,10 +357,14 @@ export default function App() {
               </div>
             )}
             {tab === 'diag' && <Diagnostics scan={scan} layer={layer} setLayer={setLayer} onFix={goFix} focus={roteiro ? focusCheck : null} />}
-            {tab === 'val' && cfg && <Validator scan={scan} cfg={cfg} />}
+            {cfg && manter('cons', <Consumo scan={scan} cfg={cfg} ws={ws} setWs={setWs} onResult={setConsumoRes} />)}
+            {cfg && manter('termos', <Termos scan={scan} cfg={cfg} ws={ws} setWs={setWs} onResult={setTermosRes} />)}
+            {cfg && manter('cam', <Caminhos scan={scan} cfg={cfg} ws={ws} setWs={setWs} />)}
+            {cfg && manter('val', <Validator scan={scan} cfg={cfg} ws={ws} setWs={setWs} onResult={setValRes} />)}
             {tab === 'fix' && <FixStudio scan={scan} checkId={fixId} setCheckId={setFixId} toast={toast} onApplied={() => setDirty(true)} />}
-            {tab === 'plan' && <AiPlan scan={scan} manual={manual} />}
-            {tab === 'man' && <Checklist items={scan.manual} onChange={setManual} />}
+            {tab === 'rel' && <Relatorio scan={scan} consumo={consumoRes} termos={termosRes} validacao={valRes} onFix={goFix} goTab={setTab} />}
+            {manter('plan', <AiPlan scan={scan} manual={manual} />)}
+            {manter('man', <Checklist items={scan.manual} onChange={setManual} />)}
             {tab === 'hist' && <History {...historyProps} onCompare={compareSaved} />}
             {err && <div className="err">{err}</div>}
           </main>

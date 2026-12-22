@@ -30,12 +30,20 @@ reteste com o que mudou, a validação no Genie e a demo guiada. O vídeo está 
 | Aba | O que entrega |
 |---|---|
 | Visão geral | Nota de 0 a 100, escada das 6 camadas, radar comparando com o scan anterior, o que mudou desde o scan anterior (check a check, com os objetos resolvidos e os novos) e o **mapa do domínio**: tabelas por camada, FKs declaradas e faltantes, Metric Views e o que cada Genie Agent lê |
-| Diagnóstico | 32 checks por camada, com filtro por status, busca, os objetos que puxam a nota para baixo e o impacto no Genie de cada falha. A barra das camadas avisa quando algum check ficou fora da nota por falta de acesso |
+| Diagnóstico | 32 checks por camada, com filtro por status, busca, os objetos que puxam a nota para baixo e o impacto no Genie de cada falha. A barra das camadas avisa quando algum check ficou fora da nota por falta de acesso. O check L5.5 (uso real) separa as perguntas por canal (interface do Genie One, MCP/Claude) e tira da conta as perguntas que o próprio app fez |
+| Workspace de consumo | 7 checks no workspace de onde as pessoas perguntam, que pode ser outro: Genie One habilitado, arquivo de instruções do workspace, Genie Agents certificados, bindings de catálogo, acesso à camada bruta, endpoint do MCP e região |
+| Termos na Ontology | Para cada termo do negócio, o que a busca da Unity Ontology devolve: Page oficial num Domain, Page sem Domain, outra Page no lugar da esperada, duas Pages com definições diferentes (o mesmo termo em áreas diferentes) ou nenhuma Page |
+| Caminhos | A mesma pergunta em três caminhos: só a pergunta, a pergunta com as regras no texto e a pergunta com uma Skill. Mostra o passo a passo (que Genie Agent foi chamado, se o Genie One escreveu SQL próprio) e gera o rascunho do arquivo de instruções do workspace e da Skill |
 | Plano com IA | Diagnóstico, domínio e KPI piloto e um plano em ordem, citando os objetos reais, a fase da metodologia (preparar, construir, organizar, testar, validar) e o efeito esperado no Genie |
 | Corrigir | SQL proposto por regra ou por IA (descrições, tags, PK/FK, Metric Views, sinônimos, certificação, REVOKE), editável e aplicado com a identidade de quem está logado |
-| Validar no Genie | Perguntas com gabarito no **Genie One** (pelo MCP gerenciado `system.ai.genie_one_mcp`) ou num Genie Agent. Importa os benchmarks dos Genie Agents do escopo como gabarito. No Genie One, mostra de onde veio a resposta (Genie Agent, tabelas, Pages) e se ficou no domínio avaliado, fora dele ou na camada bruta. Cada rodada fica no histórico de quem rodou |
+| Relatório de ações | Junta o que o scan, o workspace de consumo, os termos e a validação encontraram numa lista só: o que fazer, por quê, onde e quem cuida, numa **matriz de esforço e valor** (comece por aqui, planeje, ajustes rápidos, depois). Baixa em Markdown, para levar ao plano ou para a IA de vocês |
+| Validar no Genie | Perguntas com gabarito no **Genie One** (pelo MCP gerenciado `system.ai.genie_one_mcp`) ou num Genie Agent, ou nos dois lado a lado. Importa os benchmarks dos Genie Agents do escopo como gabarito. Os ativos esperados podem ser tabelas, Genie Agents ou **Pages** (busca na Unity Ontology). Mostra de onde veio a resposta e se ficou no domínio avaliado, fora dele ou na camada bruta |
+| Projetos | Projetos de avaliação que se rodam de novo a cada mudança, em três modos: **Domínio** (um conjunto de schemas), **Lançamento** (Genie Agents novos: se estão prontos e se o Genie One os escolhe) e **Ambiente inteiro** (todas as salas que a pessoa enxerga: sem descrição, assuntos com mais de uma sala). Cada rodada fica salva e o projeto mostra a evolução |
 | Checklist manual | O que o guia pede e não tem API: golden records, perguntas com gabarito, cadência de revisão |
 | Scans anteriores | Os scans salvos no Lakebase (opcional), para abrir sem rodar de novo e comparar |
+
+As abas guardam o que já rodou enquanto você navega: o Plano com IA continua gerando se você trocar de
+aba, e o Relatório de ações usa os resultados das outras abas da mesma sessão.
 
 ## Como instalar
 
@@ -45,13 +53,16 @@ Precisa de:
   endpoint de Foundation Model (o padrão é `databricks-claude-sonnet-4-5`).
 - O [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) 1.29 ou mais novo,
   autenticado no workspace: `databricks auth login -p <perfil> --host https://<workspace>`.
-- Python 3.10 ou mais novo, com `pip install databricks-sdk`.
+- Python 3.10 ou mais novo, com `python3 -m pip install databricks-sdk` (use `python3 -m pip` para o SDK cair
+  no mesmo Python que roda o instalador; confira com `python3 --version`).
+- Permissão para criar Databricks Apps no workspace e para compartilhar o warehouse (`CAN_MANAGE`) e o
+  endpoint de LLM com o service principal do app, porque o bundle liga os dois ao app.
 - Para a demo: um catálogo onde você tenha `CREATE SCHEMA`.
 
 ```bash
 git clone https://github.com/anasanchezss9/ontology-workbench.git
 cd ontology-workbench
-pip install databricks-sdk
+python3 -m pip install databricks-sdk
 
 # Só o app, para rodar no seu domínio (o instalador lista os warehouses e pergunta se houver mais de um)
 python3 instalar.py --profile <perfil>
@@ -78,19 +89,28 @@ minutos, a demo cerca de 1 minuto, e o primeiro scan da demo, uns 40 segundos.
 |---|---|
 | `--warehouse <id>` | Escolhe o warehouse sem perguntar |
 | `--llm <endpoint>` | Outro endpoint de Foundation Model |
-| `--app-name <nome>` | Outro nome para o app (padrão `ontology-workbench`) |
+| `--app-name <nome>` | Outro nome para o app (padrão `ontology-workbench`; de 2 a 30 caracteres, minúsculas, números e hífen). Útil para uma instalação de teste ao lado da principal |
 | `--schemas a.b,a.c` | Schemas sugeridos na tela; aceita `catalogo.*` |
 | `--space <id>` | Genie Agent sugerido na aba Validar no Genie |
 | `--lakebase` | Liga o histórico de scans e validações num projeto Lakebase |
 | `--grupo <grupo>` | Grupo que recebe `CAN_USE` no app (pode repetir) |
 | `--trace-table <tabela>` | Tabela de traces do Unity Gateway para o check L5.5 |
 | `--demo --catalog <catalogo>` | Cria a Bela Raiz Cosméticos (fictícia) e o Genie Agent de demo |
-| `--sim` | Não pergunta nada, usa os padrões |
+| `--sim` | Não pergunta nada, usa os padrões e confirma sozinho. Sem terminal interativo (CI, script), `--demo` e `--remover` só rodam com `--sim` |
 
-**Para atualizar**, rode o mesmo comando de novo: o instalador guarda as escolhas em
-`.instalacao-<perfil>.json` e atualiza o app que já existe. **Para apagar**, use
-`python3 instalar.py --profile <perfil> --remover`, que destrói o app e o projeto Lakebase e mostra os
-`DROP SCHEMA` da demo para você rodar.
+**Para atualizar**, traga a versão nova e rode o mesmo comando de novo. O instalador grava o
+`app/app.yaml`, então desfaça essa mudança antes do pull:
+
+```bash
+git checkout app/app.yaml && git pull
+python3 instalar.py --profile <perfil>      # com as mesmas opções da instalação
+```
+
+O instalador guarda as escolhas em `.instalacao-<perfil>-<app>.json` e atualiza o app que já existe.
+**Para apagar**, use `python3 instalar.py --profile <perfil> --remover` (com `--app-name <nome>` se a
+instalação usou outro nome), que destrói o app e o projeto Lakebase e mostra os `DROP SCHEMA` da demo
+para você rodar. A subida do app leva alguns minutos e imprime "App is starting..."; o log detalhado
+fica em Compute > Apps > nome do app > Logs.
 
 **Depois de instalar, falta:**
 
@@ -101,6 +121,19 @@ minutos, a demo cerca de 1 minuto, e o primeiro scan da demo, uns 40 segundos.
 - **System tables.** Quem roda o scan precisa de `SELECT` em `system.access.table_lineage`,
   `system.query.history` e `system.access.audit`. Sem isso, os checks que dependem delas aparecem como
   "sem acesso" e ficam fora da nota.
+- **Termos na Ontology.** Usa a busca da Unity Ontology pelo MCP do Genie One: precisa do mesmo
+  `EXECUTE` em `system.ai.genie_one_mcp` e do Genie One habilitado.
+- **Workspace de consumo.** Sem nada preenchido, avalia o próprio workspace do app com o login de quem
+  abriu. Para outro workspace, ou para ver o que uma persona enxerga (um diretor, por exemplo), informe na
+  tela o host e um token dessa pessoa; o token fica só na memória da aba do navegador e não é salvo. O
+  check das instruções lê `/Workspace/.genie_workspace_instructions.md`, então essa identidade precisa
+  poder ler o arquivo.
+- **Relatório de ações.** Não precisa de permissão extra: junta os resultados das outras abas que rodaram
+  na mesma sessão.
+- **Aba Caminhos.** O canal "Passo a passo" usa a API de chat do Genie One (escopo `genie` do app),
+  que não é documentada e pode mudar. Use para diagnóstico; a medida oficial é a do MCP.
+- **Projetos.** Com `--lakebase`, ficam nas tabelas `ontology_workbench.projects` e `project_runs`. Sem
+  Lakebase, ficam num arquivo dentro do app e se perdem quando o app reinicia.
 - **Domains e Pages do Discover (opcional).** Os checks L2.5 e L2.6 precisam que um admin da conta dê
   `MANAGE DISCOVER` ao service principal do app. Veja [Armadilhas](#armadilhas).
 

@@ -65,6 +65,10 @@ def perguntar(a: argparse.Namespace, texto: str, padrao: str = "") -> str:
 
 
 def confirmar(a: argparse.Namespace, texto: str) -> bool:
+    if a.sim:
+        return True
+    if not sys.stdin.isatty():
+        sys.exit(f"   {texto} Sem terminal interativo, não confirmo sozinho: rode de novo com --sim.")
     return perguntar(a, f"{texto} (s/n)", "s").lower().startswith("s")
 
 
@@ -89,8 +93,18 @@ def bundle_vars(cfg: dict) -> list[str]:
     return v
 
 
-def arquivo_estado(profile: str) -> Path:
-    return RAIZ / f".instalacao-{re.sub(r'[^\w-]', '_', profile)}.json"
+def arquivo_estado(profile: str, app_name: str) -> Path:
+    """Um arquivo por perfil e por app; o formato antigo (só o perfil) continua valendo se for do mesmo app."""
+    perfil = re.sub(r"[^\w-]", "_", profile)
+    novo = RAIZ / f".instalacao-{perfil}-{app_name}.json"
+    antigo = RAIZ / f".instalacao-{perfil}.json"
+    if not novo.exists() and antigo.exists():
+        try:
+            if json.loads(antigo.read_text()).get("app_name") == app_name:
+                return antigo
+        except ValueError:
+            pass
+    return novo
 
 
 def checar_cli() -> None:
@@ -118,8 +132,11 @@ def escolher_warehouse(a: argparse.Namespace, w: WorkspaceClient) -> str:
         for i, x in enumerate(whs[:15], 1):
             tipo = "serverless" if x.enable_serverless_compute else (x.warehouse_type.value.lower() if x.warehouse_type else "?")
             print(f"     {i:2}) {x.name}  ({tipo}, {estado(x)})  {x.id}")
-        i = int(perguntar(a, "Qual warehouse o app usa? Número da lista", "1"))
-        return whs[i - 1].id
+        while True:
+            r = perguntar(a, "Qual warehouse o app usa? Número da lista", "1")
+            if r.isdigit() and 1 <= int(r) <= min(len(whs), 15):
+                return whs[int(r) - 1].id
+            print(f"   Digite um número de 1 a {min(len(whs), 15)}, ou use --warehouse <id>.")
     print(f"   Usando {whs[0].name} ({whs[0].id}). Para outro, use --warehouse <id>.")
     return whs[0].id
 
@@ -165,9 +182,10 @@ def checar_acesso(w: WorkspaceClient, wh: str) -> list[str]:
 
 
 def remover(a: argparse.Namespace) -> None:
-    est = arquivo_estado(a.profile)
+    est = arquivo_estado(a.profile, a.app_name)
     if not est.exists():
-        sys.exit(f"Não achei {est.name}: rode o --remover na mesma pasta e com o mesmo --profile da instalação.")
+        sys.exit(f"Não achei {est.name}: rode o --remover na mesma pasta, com o mesmo --profile e o mesmo "
+                 "--app-name da instalação.")
     cfg = json.loads(est.read_text())
     print(f"Vou apagar o app {cfg['app_name']}"
           + (f" e o projeto Lakebase {cfg['lakebase_project']}, com o histórico de scans" if cfg["alvo"] == "com-lakebase" else "")
@@ -185,7 +203,7 @@ def main() -> None:
     ap.add_argument("--profile", required=True, help="perfil do Databricks CLI apontando para o workspace")
     ap.add_argument("--warehouse", default="", help="ID do SQL warehouse (sem ele, o instalador lista e pergunta)")
     ap.add_argument("--llm", default=LLM_PADRAO, help=f"endpoint de Foundation Model (padrão {LLM_PADRAO})")
-    ap.add_argument("--app-name", default="ontology-workbench", help="nome do Databricks App")
+    ap.add_argument("--app-name", default="ontology-workbench", help="nome do Databricks App, de 2 a 30 caracteres (padrão ontology-workbench); use o mesmo no --remover")
     ap.add_argument("--schemas", default="",
                     help="schemas sugeridos na tela, separados por vírgula (catalogo.schema ou catalogo.*)")
     ap.add_argument("--space", default="", help="ID do Genie Agent sugerido na aba Validar")
@@ -215,15 +233,15 @@ def main() -> None:
                  f"Rode: databricks auth login -p {a.profile} --host https://<seu-workspace>")
     print(f"Workspace: {w.config.host} · você: {me}")
 
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,29}", a.app_name):
+        ap.error(f"--app-name '{a.app_name}' tem {len(a.app_name)} caracteres; use de 2 a 30, só minúsculas, "
+                 "números e hífen")
     if a.remover:
         remover(a)
         return
     if a.demo and not a.catalog:
         ap.error("--demo precisa de --catalog <catalogo>")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,29}", a.app_name):
-        ap.error("--app-name: de 2 a 30 caracteres, minúsculas, números e hífen")
-
-    est = arquivo_estado(a.profile)
+    est = arquivo_estado(a.profile, a.app_name)
     anterior = json.loads(est.read_text()) if est.exists() else {}
 
     titulo("Warehouse e modelo de linguagem")
@@ -237,7 +255,7 @@ def main() -> None:
     if anterior and anterior.get("alvo") != cfg["alvo"]:
         sys.exit(f"Esta instalação foi feita {'com' if anterior['alvo'] == 'com-lakebase' else 'sem'} Lakebase. "
                  "Rode com a mesma opção, ou --remover antes de trocar.")
-    checar_app_existente(a, w, a.app_name, bool(anterior))
+    checar_app_existente(a, w, a.app_name, anterior.get("app_name") == a.app_name)
 
     schemas, space = a.schemas, a.space
     if a.demo:
@@ -289,7 +307,10 @@ Pronto. Abra {url}
   · Domains e Pages (checks L2.5 e L2.6): só com MANAGE DISCOVER para o service principal do app,
     concedida por um admin da conta no Discover. Sem ela, os dois itens vão para o checklist manual.
   · Histórico de scans: {"ligado, no projeto Lakebase " + a.lakebase_project if a.lakebase else "desligado (rode com --lakebase para guardar os scans)"}.
-  · Para atualizar depois de um git pull, rode o mesmo comando. Para apagar: python3 instalar.py --profile {a.profile} --remover""")
+  · Projetos de avaliação: {"no projeto Lakebase" if a.lakebase else "num arquivo dentro do app, que se perde quando o app reinicia (use --lakebase para guardar)"}.
+  · Aba Caminhos, canal "Passo a passo": usa a API de chat do Genie One, que não é documentada; a medida oficial é a do MCP.
+  · Para atualizar: git checkout app/app.yaml && git pull, e rode o mesmo comando (o instalador grava o app.yaml de novo).
+  · Para apagar: python3 instalar.py --profile {a.profile}{"" if a.app_name == "ontology-workbench" else " --app-name " + a.app_name} --remover""")
 
 
 if __name__ == "__main__":

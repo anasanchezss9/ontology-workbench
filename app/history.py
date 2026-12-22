@@ -274,3 +274,10 @@ def get_validation(ctx: Ctx, vid: int) -> dict[str, Any]:
     out = _vmeta(rows[0])
     out["result"] = rows[0]["result"]
     return out
+
+
+def app_conversation_ids(days: int = 15) -> set[str]:
+    """Conversas do Genie One abertas pela aba Validar (de qualquer pessoa), para tirar do uso real no L5.5."""
+    rows = _run(f"SELECT DISTINCT r->>'conversation_id' c FROM {V}, jsonb_array_elements(result->'results') r "
+                f"WHERE created_at > now() - make_interval(days => %s) AND r ? 'conversation_id'", (days,))
+    return {r["c"] for r in rows if r.get("c")}

@@ -58,6 +58,28 @@ SPACE_SOURCE_LIMIT = 30
 # Tabela de traces unificada do Unity Gateway (catalogo.schema.tabela_otel_spans). Vazio = procurar
 # pelo nome padrão unity_gateway_otel_spans entre as tabelas que quem roda o scan enxerga.
 TRACE_TABLE = os.environ.get("GENIE_TRACE_TABLE", "").strip()
+# Cliente OAuth do app (Databricks Apps): os traces das validações feitas por ele não são uso real.
+APP_CLIENT_ID = os.environ.get("APP_OAUTH_CLIENT_ID", "").strip().lower()
+# Canal e cliente de cada resposta do Genie One, pelos atributos do span raiz na tabela de traces.
+CHANNELS = {"webapp": "Interface (Genie One)", "managed_mcp_server": "MCP", "managed_mcp_server_app": "MCP (app)",
+            "public_api": "API", "databricks_cli": "CLI", "redash_v2": "Alerta/agendamento", "databricks_mobile": "Celular",
+            "desktop": "Desktop", "teams": "Teams", "slack": "Slack", "excel": "Excel"}
+CLIENTS = (("claude.ai", "Claude"), ("claude-code", "Claude Code"), ("chatgpt.com", "ChatGPT/Codex"),
+           ("cursor", "Cursor"), ("databricks-cli", "Databricks CLI"), ("databricks-teams-app", "Teams"),
+           ("genieone", "Genie One"), ("/alerts", "Alerta"), ("custom-app-integrations", "App OAuth próprio"))
+
+
+def channel_label(ch: str | None) -> str:
+    return CHANNELS.get((ch or "").strip(), ch or "sem canal")
+
+
+def client_label(actor: str | None) -> str:
+    a = (actor or "").lower()
+    if not a:
+        return "direto"
+    return next((lbl for key, lbl in CLIENTS if key in a), "outro cliente")
+
+
 LAYERS = [
     (0, "Fundação de dados", "Gold modelado por processo de negócio, fatos e dimensões, uma identidade por entidade."),
     (1, "Metadados", "Descrições de tabela, comentários de coluna e tags de classificação no Unity Catalog."),
@@ -82,29 +104,29 @@ MANUAL_ITEMS = [
      "practice": "Cada domínio crítico tem dono e ritual de revisão de definições, Metric Views e instruções."},
 ]
 
-# O que o Genie Ontology perde quando o check falha. Vai para a tela e para o prompt da Análise com IA.
+# O que a Unity Ontology perde quando o check falha. Vai para a tela e para o prompt da Análise com IA.
 IMPACT = {
-    "L0.1": "Com a camada bruta no caminho, o Genie Ontology aprende com tabelas que ninguém garante e pode responder "
+    "L0.1": "Com a camada bruta no caminho, a Unity Ontology aprende com tabelas que ninguém garante e pode responder "
             "com números que não batem com o gold.",
-    "L0.2": "Sem fatos e dimensões claros, o Genie Ontology erra o grão e soma o que não devia nas perguntas que "
+    "L0.2": "Sem fatos e dimensões claros, a Unity Ontology erra o grão e soma o que não devia nas perguntas que "
             "cruzam tabelas.",
     "L0.3": "Com a mesma entidade em tipos diferentes, os joins falham ou duplicam linhas e a contagem de clientes "
             "ou consultoras sai errada.",
-    "L0.4": "Tabela larga sem grão descrito obriga o Genie Ontology a adivinhar o que cada linha representa.",
-    "L1.1": "Sem descrição, o Genie Ontology escolhe a tabela pelo nome e erra quando dois nomes se parecem.",
-    "L1.2": "Sem comentário nas colunas, o Genie Ontology não sabe a unidade, a moeda nem o significado de cada campo.",
-    "L1.3": "Sem tags, o Genie Ontology não agrupa os ativos por domínio nem sabe quem responde por eles.",
+    "L0.4": "Tabela larga sem grão descrito obriga a Unity Ontology a adivinhar o que cada linha representa.",
+    "L1.1": "Sem descrição, a Unity Ontology escolhe a tabela pelo nome e erra quando dois nomes se parecem.",
+    "L1.2": "Sem comentário nas colunas, a Unity Ontology não sabe a unidade, a moeda nem o significado de cada campo.",
+    "L1.3": "Sem tags, a Unity Ontology não agrupa os ativos por domínio nem sabe quem responde por eles.",
     "L1.4": "Dado pessoal sem tag fica fora das políticas de acesso e pode aparecer numa resposta para quem não devia ver.",
     "L1.5": "Com tags livres, cada time escreve de um jeito e a classificação deixa de ser um sinal confiável.",
-    "L2.1": "Sem PK, o Genie Ontology não sabe qual coluna identifica cada entidade e pode duplicar linhas nos joins.",
-    "L2.2": "Sem FK, o Genie Ontology adivinha como as tabelas se ligam e erra perguntas que cruzam fato e dimensão.",
+    "L2.1": "Sem PK, a Unity Ontology não sabe qual coluna identifica cada entidade e pode duplicar linhas nos joins.",
+    "L2.2": "Sem FK, a Unity Ontology adivinha como as tabelas se ligam e erra perguntas que cruzam fato e dimensão.",
     "L2.3": "Sem Metric View, cada pergunta recalcula o KPI do seu jeito e duas pessoas recebem números diferentes.",
     "L2.4": "Sem comentários e sinônimos nas medidas, “vendas” cai na medida errada ou não encontra a certa.",
-    "L2.5": "Fora de um Domain, os ativos não aparecem quando o Genie Ontology busca pelo assunto do negócio.",
-    "L2.6": "Sem Pages, os termos do negócio ficam sem definição oficial e o Genie Ontology usa o que inferiu sozinho.",
-    "L3.1": "Com pouco uso sobre o gold, o Genie Ontology tem poucos exemplos reais de como o negócio pergunta.",
-    "L3.2": "Genie Agent sem instruções e exemplos dá ao Genie Ontology pouco contexto validado para extrair.",
-    "L3.3": "Sem certificação, num conflito entre duas fontes o Genie Ontology não sabe qual prevalece.",
+    "L2.5": "Fora de um Domain, os ativos não aparecem quando a Unity Ontology busca pelo assunto do negócio.",
+    "L2.6": "Sem Pages, os termos do negócio ficam sem definição oficial e a Unity Ontology usa o que inferiu sozinha.",
+    "L3.1": "Com pouco uso sobre o gold, a Unity Ontology tem poucos exemplos reais de como o negócio pergunta.",
+    "L3.2": "Genie Agent sem instruções e exemplos dá à Unity Ontology pouco contexto validado para extrair.",
+    "L3.3": "Sem certificação, num conflito entre duas fontes a Unity Ontology não sabe qual prevalece.",
     "L3.4": "Tabela parada e sem selo de depreciação continua elegível como fonte de resposta.",
     "L3.5": "Sem monitoramento, um atraso ou buraco na carga vira resposta errada antes de alguém perceber.",
     "L3.6": "Agente com fontes demais mistura assuntos e responde pior; no limite, uma tabela nova nem cabe.",
@@ -490,6 +512,9 @@ def _genie_one_turns(ctx: Ctx, scope: Scope, space_ids: list[str]):
               SELECT trace_id, min(time) t,
                 max(CASE WHEN is_root THEN attributes:workspace_id::string END) workspace_id,
                 max(CASE WHEN is_root THEN status.code END) status_code,
+                max(CASE WHEN is_root THEN attributes:['databricks.genie.channel']::string END) channel,
+                max(CASE WHEN is_root THEN attributes:['databricks.actor.resource']::string END) actor,
+                max(CASE WHEN is_root THEN attributes:['gen_ai.conversation.id']::string END) conv,
                 lower(concat_ws(' ', collect_list(CASE WHEN is_root
                   THEN attributes:['databricks.genie.citations']::string END))) cites,
                 lower(replace(concat_ws(' ', collect_list(CASE WHEN NOT is_root
@@ -498,7 +523,7 @@ def _genie_one_turns(ctx: Ctx, scope: Scope, space_ids: list[str]):
               HAVING max(CASE WHEN is_root AND name = 'invoke_agent GenieOne' THEN 1 ELSE 0 END) = 1
             )"""
         tail = f"""FROM s {{join}} WHERE {match} ORDER BY s.t DESC LIMIT 500"""
-        cols = """s.trace_id, s.workspace_id, s.status_code, CAST(s.t AS STRING) t,
+        cols = """s.trace_id, s.workspace_id, s.status_code, s.channel, s.actor, s.conv, CAST(s.t AS STRING) t,
                   substr(s.cites, 1, 6000) cites, substr(s.calls, 1, 6000) calls"""
         fb = ""
         if ann:
@@ -665,7 +690,7 @@ def _benchmarks(spaces: list[dict], per_space: int = 10, total: int = 60) -> lis
 # ------------------------------------------------------------------ checks
 
 def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = None,
-             extra_spaces: list[str] | None = None) -> dict[str, Any]:
+             extra_spaces: list[str] | None = None, app_conversations: set[str] | None = None) -> dict[str, Any]:
     t0 = time.time()
     scope = Scope(schemas, overrides)
     scope.expand(ctx)
@@ -751,7 +776,7 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
 
     def add(cid: str, layer: int, title: str, practice: str, score: float | None, summary: str,
             evidence: list[dict] | None = None, fix: str | None = None, how: str = "",
-            source: str | None = None):
+            source: str | None = None, extra: dict[str, Any] | None = None):
         if source and d.get(source) is None and source in errors:
             m = re.search(r"SELECT on (?:Table|View) '([^']+)'", errors[source])
             score = None
@@ -763,6 +788,7 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
             "score": None if score is None else round(max(0.0, min(1.0, score)), 3),
             "status": _status(score), "summary": summary, "evidence": (evidence or [])[:300],
             "evidence_total": len(evidence or []), "fix": fix, "how": how, "impact": IMPACT.get(cid, ""),
+            **(extra or {}),
         })
 
     # ---------------- Camada 0: fundação
@@ -785,7 +811,7 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
          for k, u in sorted(consumo_raw, key=lambda x: -x[1]["consumo"])],
         fix="deprecate_raw" if consumo_raw else None,
         how="Aponte dashboards e Genie para o gold e marque as tabelas brutas como depreciadas, "
-            "para o Genie Ontology não as usar como fonte.", source="lineage")
+            "para a Unity Ontology não as usar como fonte.", source="lineage")
 
     named = [t for t in curated_base if FACT_RE.search(t["table_name"]) or DIM_RE.search(t["table_name"])]
     s = len(named) / len(curated_base) if curated_base else None
@@ -1353,10 +1379,16 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
         f"{len(drift)} referência(s) de Genie Agents ou Metric Views a tabelas inexistentes, depreciadas ou brutas.",
         drift, how="Troque a fonte pela tabela curada equivalente e rode os benchmarks de novo.")
 
-    turns = d.get("genie_one_traces") or []
+    # As perguntas da própria aba Validar também viram traces (canal MCP): ficam fora do uso real.
+    own = app_conversations or set()
+    all_turns = d.get("genie_one_traces") or []
+    turns = [r for r in all_turns if not (r.get("conv") and r["conv"] in own)
+             and not (APP_CLIENT_ID and APP_CLIENT_ID in (r.get("actor") or "").lower())]
+    n_own = len(all_turns) - len(turns)
     raw_sch = {f"{c}.{s}".lower() for c, s in scope.pairs if scope.kind[f"{c}.{s}"] == "bruto"}
     raw_hits: dict[str, int] = defaultdict(int)
     n_raw, downs, errs, tr_rows = 0, 0, 0, []
+    breakdown: dict[tuple[str, str, str], dict[str, int]] = {}
     for r in turns:
         text = f"{r.get('cites') or ''} {r.get('calls') or ''}"
         used = sorted({".".join(m) for m in re.findall(r"([\w\-]+)\.([\w\-]+)\.([\w\-]+)", text)
@@ -1365,22 +1397,34 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
         downs += down
         if r.get("status_code") == "STATUS_CODE_ERROR":
             errs += 1
+        key = (channel_label(r.get("channel")), client_label(r.get("actor")), str(r.get("workspace_id") or ""))
+        b = breakdown.setdefault(key, {"total": 0, "bruta": 0, "downs": 0, "erros": 0})
+        b["total"] += 1
+        b["bruta"] += 1 if used else 0
+        b["downs"] += down
+        b["erros"] += 1 if r.get("status_code") == "STATUS_CODE_ERROR" else 0
         if used:
             n_raw += 1
             for k in used:
                 raw_hits[k] += 1
         if down:
             tr_rows.append({"objeto": f"trace {r['trace_id']}",
-                            "detalhe": f"polegar para baixo em {(r.get('t') or '')[:10]}, workspace {r.get('workspace_id')}"
+                            "detalhe": f"polegar para baixo em {(r.get('t') or '')[:10]}, workspace {r.get('workspace_id')}, "
+                                       f"{channel_label(r.get('channel'))} · {client_label(r.get('actor'))}"
                                        + (f"; usou a camada bruta ({', '.join(used[:3])})" if used else "")})
     tr_rows = ([{"objeto": k, "detalhe": f"usada em {n} resposta(s) do Genie One em 14 dias"}
                 for k, n in sorted(raw_hits.items(), key=lambda x: -x[1])] + tr_rows)
+    canais = [{"canal": ch, "cliente": cl, "workspace": ws, **v}
+              for (ch, cl, ws), v in sorted(breakdown.items(), key=lambda x: -x[1]["total"])]
     if turns:
         s = 1 - n_raw / len(turns)
+        mcp = sum(c["total"] for c in canais if c["canal"].startswith("MCP"))
+        mcp_raw = sum(c["bruta"] for c in canais if c["canal"].startswith("MCP"))
         summ = (f"{len(turns) - n_raw} de {len(turns)} respostas reais do Genie One ligadas ao escopo em 14 dias "
-                f"{'(as 500 mais recentes) ' if len(turns) >= 500 else ''}"
+                f"{'(as 500 mais recentes) ' if len(all_turns) >= 500 else ''}"
                 f"ficaram na camada curada; {n_raw} usaram a bruta. {downs} polegar(es) para baixo, "
-                f"{errs} resposta(s) com erro.")
+                f"{errs} resposta(s) com erro. Pelo MCP (Claude e outros clientes): {mcp}, {mcp_raw} na bruta"
+                f"{f'; {n_own} pergunta(s) feitas pelo próprio app ficaram de fora' if n_own else ''}.")
     else:
         s = None
         summ = (f"Nenhuma resposta do Genie One ligada ao escopo em 14 dias em {d.get('genie_one_table')}. "
@@ -1388,7 +1432,7 @@ def run_scan(ctx: Ctx, schemas: list[str], overrides: dict[str, str] | None = No
                 "o check não entra na nota.")
     add("L5.5", 5, "Genie One responde com a camada curada no uso real",
         "Acompanhar o uso real, não só o gabarito: de onde vêm as respostas e o que os usuários reprovam.",
-        s, summ, tr_rows, source="genie_one_traces",
+        s, summ, tr_rows, source="genie_one_traces", extra={"canais": canais[:40]},
         how="Cada trace citado abre a conversa inteira na tabela de traces do Unity Gateway. Leve as perguntas "
             "reprovadas para a aba Validar perguntas e tire a camada bruta do alcance de quem pergunta (L4.2).")
 

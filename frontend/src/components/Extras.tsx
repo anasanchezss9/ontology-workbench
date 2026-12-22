@@ -43,7 +43,7 @@ export function AiPlan({ scan, manual }: { scan: Scan; manual: Record<string, st
       <div className="plan-hero">
         <div className="plan-icon"><GenieMark size={30} /></div>
         <div>
-          <h3>Plano para o Genie Ontology</h3>
+          <h3>Plano para a Unity Ontology</h3>
           <p>A IA lê o scan e as respostas do checklist e propõe o domínio e o KPI piloto e as ações em ordem,
             como recomenda o guia: um domínio por vez, endurecendo o que precisa estar certo.</p>
         </div>

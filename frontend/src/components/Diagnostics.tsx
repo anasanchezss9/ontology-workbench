@@ -10,7 +10,7 @@ const FIX_LABEL: Record<string, string> = {
 }
 export { FIX_LABEL }
 
-function CheckCard({ c, open, onToggle, onFix }: { c: Check; open: boolean; onToggle: () => void; onFix: (id: string) => void }) {
+export function CheckCard({ c, open, onToggle, onFix }: { c: Check; open: boolean; onToggle: () => void; onFix: (id: string) => void }) {
   const pct = c.score == null ? '—' : `${Math.round(c.score * 100)}%`
   return (
     <div className={`check st-${c.status} ${open ? 'open' : ''}`} data-check={c.id} data-tour={`check-${c.id}`}>
@@ -33,6 +33,23 @@ function CheckCard({ c, open, onToggle, onFix }: { c: Check; open: boolean; onTo
             <button className="btn btn-lava sm" data-fix={c.id} onClick={() => onFix(c.id)}>
               <Wand2 size={14} /> Gerar correção: {FIX_LABEL[c.fix] ?? c.fix}
             </button>
+          )}
+          {c.canais && c.canais.length > 0 && (
+            <div className="ev canais" data-tour="canais">
+              <div className="ev-title">Por canal e cliente <small>respostas reais ligadas ao escopo, sem as perguntas feitas pelo app</small></div>
+              <table>
+                <thead><tr><th>Canal</th><th>Cliente</th><th>Workspace</th><th>Respostas</th><th>Na camada bruta</th><th>Polegar para baixo</th><th>Erros</th></tr></thead>
+                <tbody>
+                  {c.canais.map((x, i) => (
+                    <tr key={i} className={x.canal.startsWith('MCP') ? 'hl' : ''}>
+                      <td><b>{x.canal}</b></td><td>{x.cliente}</td><td className="mono">{x.workspace}</td><td>{x.total}</td>
+                      <td className={x.bruta ? 't-falha' : ''}>{x.bruta} <small>({Math.round(100 * x.bruta / Math.max(1, x.total))}%)</small></td>
+                      <td>{x.downs}</td><td>{x.erros}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {c.evidence.length > 0 && (
             <div className="ev">

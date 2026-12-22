@@ -2,7 +2,7 @@
 Acesso ao workspace: autenticacao (OBO com fallback pro SP do app), SQL e REST.
 
 O scan roda com a identidade de quem abre o app (OBO), entao o resultado reflete o
-que aquela pessoa enxerga no Unity Catalog, que e exatamente o que o Genie Ontology
+que aquela pessoa enxerga no Unity Catalog, que e exatamente o que a Unity Ontology
 enxerga quando ela pergunta. APIs sem scope OBO caem pro service principal do app e
 a UI avisa qual identidade foi usada.
 """

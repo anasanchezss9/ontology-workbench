@@ -1,5 +1,5 @@
 """
-Ontology Workbench: nota, diagnóstico e correção do ambiente para o Genie Ontology.
+Ontology Workbench: nota, diagnóstico e correção do ambiente para a Unity Ontology.
 
 Abas:
   Scan       -> nota 0-100 por camada do guia "Operationalizing Genie Ontology" (checks.py)
@@ -15,6 +15,7 @@ Trabalhos demorados (scan, propostas, validação) rodam em thread e a UI consul
 from __future__ import annotations
 
 import concurrent.futures as cf
+import contextvars
 import json
 import os
 import re
@@ -29,12 +30,30 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import caminhos
+import projetos
+import relatorio
 import checks
+import consumo
 import fixes
 import genie_one
 import history
-from core import LLM_ENDPOINT, WAREHOUSE_ID, Ctx, DatabricksError
-from genie_one import GenieOne
+import termos
+from core import LLM_ENDPOINT, WAREHOUSE_ID, Ctx, DatabricksError, host
+from genie_one import GenieOne, Target
+
+# Conversas abertas pela aba Validar nesta execução do app (complementa o histórico no Lakebase).
+_own_convs: set[str] = set()
+
+
+def _app_conversations() -> set[str]:
+    out = set(_own_convs)
+    if history.enabled():
+        try:
+            out |= history.app_conversation_ids()
+        except Exception:  # noqa: BLE001 - sem histórico, vale só o que está em memória
+            pass
+    return out
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SCHEMAS = os.getenv("DEFAULT_SCHEMAS", "")
@@ -46,8 +65,12 @@ _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 
 
+_quem = contextvars.ContextVar("quem", default="")
+
+
 def _ctx(request: Request) -> Ctx:
     # LOCAL_DEV_TOKEN so existe rodando fora do Databricks Apps (uvicorn local).
+    _quem.set(request.headers.get("X-Forwarded-Email", ""))
     return Ctx(request.headers.get("X-Forwarded-Access-Token") or os.getenv("LOCAL_DEV_TOKEN"),
                request.headers.get("X-Forwarded-Email", ""))
 
@@ -59,7 +82,8 @@ def _start(fn: Callable[[], Any]) -> dict[str, str]:
         if len(_jobs) > 200:
             for k in sorted(_jobs, key=lambda k: _jobs[k]["t"])[:50]:
                 _jobs.pop(k, None)
-        _jobs[jid] = {"state": "running", "t": time.time(), "progress": ""}
+        # Quem iniciou: só essa pessoa lê o resultado (que traz evidências e a identidade usada).
+        _jobs[jid] = {"state": "running", "t": time.time(), "progress": "", "owner": _quem.get()}
 
     def run():
         try:
@@ -75,11 +99,11 @@ def _start(fn: Callable[[], Any]) -> dict[str, str]:
 
 
 @app.get("/api/jobs/{jid}")
-def job(jid: str):
+def job(jid: str, request: Request):
     j = _jobs.get(jid)
-    if not j:
+    if not j or (j.get("owner") and j["owner"] != request.headers.get("X-Forwarded-Email", "")):
         raise HTTPException(404, "Trabalho não encontrado (o app pode ter reiniciado).")
-    return {k: v for k, v in j.items() if k != "t"}
+    return {k: v for k, v in j.items() if k not in ("t", "owner")}
 
 
 @app.get("/api/config")
@@ -90,6 +114,7 @@ def config(request: Request):
         "default_schemas": [s for s in DEFAULT_SCHEMAS.split(",") if s.strip()],
         "default_space": DEFAULT_SPACE,
         "user": request.headers.get("X-Forwarded-Email", ""),
+        "host": host(),
         "obo": bool(request.headers.get("X-Forwarded-Access-Token")),
         "history": history.enabled(),
         "layers": [{"layer": n, "name": name, "description": d} for n, name, d in checks.LAYERS],
@@ -123,7 +148,7 @@ def scan(body: ScanIn, request: Request):
     visibility = body.visibility if body.visibility in history.VISIBILITY else "private"
 
     def run():
-        res = checks.run_scan(ctx, body.schemas, body.overrides, body.spaces)
+        res = checks.run_scan(ctx, body.schemas, body.overrides, body.spaces, _app_conversations())
         if history.enabled():
             # Falha ao salvar não derruba o scan: a UI mostra o aviso e o resultado segue na tela.
             try:
@@ -140,7 +165,7 @@ class AnalyzeIn(BaseModel):
     manual: dict[str, str] = Field(default_factory=dict)
 
 
-ANALYZE_PROMPT = """Você é especialista em Databricks e ajuda um time de dados a preparar o ambiente para o Genie Ontology,
+ANALYZE_PROMPT = """Você é especialista em Databricks e ajuda um time de dados a preparar o ambiente para a Unity Ontology,
 seguindo o guia "Operationalizing Genie Ontology in Your Data Stack". O guia tem 6 camadas progressivas:
 0 fundação de dados, 1 metadados, 2 camada semântica (PK/FK, Metric Views, Domains, Pages), 3 ativos ricos em contexto
 (uso, Genie Agents, certificação, depreciação, qualidade), 4 governança (grupos, máscaras, ABAC, AI Gateway) e
@@ -156,10 +181,10 @@ Metodologia de referência, em cinco fases (use para ordenar e justificar o plan
    subdominio_grupo_de_kpi. Quando a Metric View entra no agente, a tabela de origem sai. Instruções no formato
    gatilho, ação e exemplo. Domain do Discover com dono, ativos certificados e Pages com os termos do negócio.
 4. Testar: benchmarks com 2 a 4 formas de fazer a mesma pergunta e o SQL de referência, rodados de novo a cada mudança.
-5. Validar: perguntas com gabarito no Genie One, onde o Genie Ontology escolhe a fonte, conferindo número e fonte;
+5. Validar: perguntas com gabarito no Genie One, onde a Unity Ontology escolhe a fonte, conferindo número e fonte;
    revisão periódica com o dono do domínio.
 
-Resultado do scan (JSON resumido; "impacto" diz o que o Genie Ontology perde quando o check falha):
+Resultado do scan (JSON resumido; "impacto" diz o que a Unity Ontology perde quando o check falha):
 {scan}
 
 Respostas manuais (itens sem API): {manual}
@@ -243,9 +268,17 @@ class Question(BaseModel):
     expected_assets: list[str] = Field(default_factory=list)
 
 
+class Workspace(BaseModel):
+    """Onde perguntar. Vazio = workspace do app com o login de quem abriu. Com host e token = outro workspace
+    (o de consumo), com a identidade dona do token. O token nunca é salvo."""
+    host: str = ""
+    token: str = ""
+
+
 class ValidateIn(BaseModel):
-    target: str = "one"  # one = Genie One (onde o Genie Ontology atua); agent = um Genie Agent
+    target: str = "one"  # one = Genie One; agent = um Genie Agent; ambos = os dois, lado a lado
     space_id: str = ""
+    workspace: Workspace = Field(default_factory=Workspace)
     questions: list[Question]
     scope: list[dict[str, str]] = Field(default_factory=list)
     scope_spaces: list[str] = Field(default_factory=list)
@@ -321,12 +354,34 @@ def _ask_genie(ctx: Ctx, space_id: str, question: str) -> dict[str, Any]:
     return out
 
 
-def _validate_one(ctx: Ctx, item: Question, scope: list[dict[str, str]], scope_spaces: set[str]) -> dict[str, Any]:
+def _agent_one(ctx: Ctx, space_id: str, item: Question) -> dict[str, Any]:
+    r: dict[str, Any] = {"question": item.question, "expected_sql": item.expected_sql, "target": "agent"}
+    try:
+        g = _ask_genie(ctx, space_id, item.question)
+        r.update(genie_sql=g["sql"], genie_text=g["text"], genie_status=g["status"])
+        if not item.expected_sql.strip():
+            r.update(verdict="sem_gabarito", detail="Sem SQL esperado: revise a resposta manualmente.")
+        elif g["rows"] is None:
+            r.update(verdict="sem_sql", detail="O Genie não gerou SQL para a pergunta.")
+        else:
+            exp = ctx.sql(item.expected_sql.strip().rstrip(";"))
+            exp_rows = [list(x.values()) for x in exp]
+            r["verdict"], r["detail"] = _compare(exp_rows, g["rows"])
+    except DatabricksError as e:
+        r.update(verdict="erro", detail=e.message[:300])
+    return r
+
+
+def _validate_one(ctx: Ctx, item: Question, scope: list[dict[str, str]], scope_spaces: set[str],
+                  target: Target | None = None) -> dict[str, Any]:
     """No Genie One, o teste é da Ontology: ele achou o asset certo, a fonte é oficial e, se houver gabarito, o valor confere."""
     r: dict[str, Any] = {"question": item.question, "expected_sql": item.expected_sql,
                          "expected_assets": item.expected_assets, "target": "one"}
     try:
-        ans = GenieOne(ctx).ask(item.question)
+        ans = GenieOne(ctx, target).ask(item.question)
+        if ans.get("conversation_id"):
+            _own_convs.add(ans["conversation_id"])
+        r.update(conversation_id=ans.get("conversation_id", ""), workspace=ans.get("workspace", ""))
         srcs = genie_one.enrich(ctx, genie_one.sources(ans, scope, scope_spaces))
         assets = genie_one.match_assets(item.expected_assets, srcs)
         r.update(genie_text=ans["text"], genie_status=ans["status"], deep_link=ans["deep_link"],
@@ -384,9 +439,22 @@ def validate(body: ValidateIn, request: Request):
     qs = [x for x in body.questions if x.question.strip()][:15]
     if not qs:
         raise HTTPException(400, "Informe ao menos uma pergunta.")
-    if body.target == "agent" and not body.space_id:
+    if body.target in ("agent", "ambos") and not body.space_id:
         raise HTTPException(400, "Escolha o Genie Agent.")
+    try:
+        target = Target(ctx, body.workspace.host, body.workspace.token)
+    except DatabricksError as e:
+        raise HTTPException(e.status, e.message)
+    if body.target in ("agent", "ambos") and target.remote:
+        raise HTTPException(400, "O Genie Agent é testado no workspace do app; para o workspace de consumo, use o Genie One.")
     jid_holder: dict[str, str] = {}
+    partial: list[dict[str, Any]] = []
+
+    def publish(res: dict[str, Any]) -> None:
+        """Resultado parcial: a tela mostra cada pergunta assim que ela termina."""
+        partial.append(res)
+        if jid_holder.get("id") in _jobs:
+            _jobs[jid_holder["id"]]["partial"] = list(partial)
 
     def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         ok = len([r for r in results if r.get("verdict") == "igual"])
@@ -394,19 +462,29 @@ def validate(body: ValidateIn, request: Request):
                       ("igual", "diferente", "sem_sql", "fonte_errada", "sem_fonte_oficial")])
         with_assets = [r for r in results if r.get("assets")]
         with_value = [r for r in results if r.get("value_verdict")]
-        return {"results": results, "accuracy": round(100 * ok / graded) if graded else None, "target": body.target,
+        out = {"results": results, "accuracy": round(100 * ok / graded) if graded else None, "target": body.target,
+               "workspace": target.label(),
                 "assets_ok": len([r for r in with_assets if any(a["used"] for a in r["assets"])]),
                 "assets_total": len(with_assets),
                 "official_ok": len([r for r in results if r.get("official")]),
                 "value_ok": len([r for r in with_value if r["value_verdict"] == "igual"]),
                 "value_total": len(with_value)}
+        agents = [r["agent"] for r in results if r.get("agent")]
+        if agents:
+            a_ok = len([a for a in agents if a.get("verdict") == "igual"])
+            a_graded = len([a for a in agents if a.get("verdict") in ("igual", "diferente", "sem_sql")])
+            out["agent_accuracy"] = round(100 * a_ok / a_graded) if a_graded else None
+        return out
 
     def run_one():
         done = [0]
         spaces = set(body.scope_spaces)
 
         def one(item: Question):
-            res = _validate_one(ctx, item, body.scope, spaces)
+            res = _validate_one(ctx, item, body.scope, spaces, target)
+            if body.target == "ambos":
+                res["agent"] = _agent_one(ctx, body.space_id, item)
+            publish(res)
             done[0] += 1
             if jid_holder.get("id") in _jobs:
                 _jobs[jid_holder["id"]]["progress"] = f"{done[0]} de {len(qs)} respondida(s) pelo Genie One"
@@ -420,30 +498,18 @@ def validate(body: ValidateIn, request: Request):
         for i, item in enumerate(qs, 1):
             if jid_holder.get("id") in _jobs:
                 _jobs[jid_holder["id"]]["progress"] = f"Pergunta {i} de {len(qs)}"
-            r: dict[str, Any] = {"question": item.question, "expected_sql": item.expected_sql, "target": "agent"}
-            try:
-                g = _ask_genie(ctx, body.space_id, item.question)
-                r.update(genie_sql=g["sql"], genie_text=g["text"], genie_status=g["status"])
-                if not item.expected_sql.strip():
-                    r.update(verdict="sem_gabarito", detail="Sem SQL esperado: revise a resposta manualmente.")
-                elif g["rows"] is None:
-                    r.update(verdict="sem_sql", detail="O Genie não gerou SQL para a pergunta.")
-                else:
-                    exp = ctx.sql(item.expected_sql.strip().rstrip(";"))
-                    exp_rows = [list(x.values()) for x in exp]
-                    r["verdict"], r["detail"] = _compare(exp_rows, g["rows"])
-            except DatabricksError as e:
-                r.update(verdict="erro", detail=e.message[:300])
+            r = _agent_one(ctx, body.space_id, item)
             results.append(r)
+            publish(r)
         return summary(results)
 
     def run_and_save():
-        out = run_one() if body.target == "one" else run()
+        out = run_one() if body.target in ("one", "ambos") else run()
         if body.save and history.enabled():
             # Igual ao scan: falha ao salvar não derruba a validação.
             try:
                 out["_history"] = history.save_validation(
-                    ctx, body.target, body.space_id if body.target == "agent" else "",
+                    ctx, body.target, body.space_id if body.target in ("agent", "ambos") else "",
                     [s.get("schema", "") for s in body.scope], out)
             except Exception as e:  # noqa: BLE001
                 out["_history"] = {"error": f"A validação não foi salva no histórico: {type(e).__name__}: {e}"}
@@ -454,6 +520,164 @@ def validate(body: ValidateIn, request: Request):
     return res
 
 
+class ConsumoIn(BaseModel):
+    workspace: Workspace = Field(default_factory=Workspace)
+    scope_catalogs: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/consumo")
+def consumo_check(body: ConsumoIn, request: Request):
+    ctx = _ctx(request)
+    try:
+        Target(ctx, body.workspace.host, body.workspace.token)
+    except DatabricksError as e:
+        raise HTTPException(e.status, e.message)
+    cats = [c for c in body.scope_catalogs if re.match(r"^[\w\-]+$", c)][:50]
+    return _start(lambda: consumo.run(ctx, body.workspace.host, body.workspace.token, cats))
+
+
+class Term(BaseModel):
+    term: str
+    question: str = ""
+    expected: str = ""  # título da Page ou catalogo.schema.ativo esperado
+
+
+class TermsIn(BaseModel):
+    terms: list[Term]
+    scope: list[dict[str, str]] = Field(default_factory=list)
+    workspace: Workspace = Field(default_factory=Workspace)
+
+
+@app.post("/api/terms")
+def terms_check(body: TermsIn, request: Request):
+    ctx = _ctx(request)
+    try:
+        Target(ctx, body.workspace.host, body.workspace.token)
+    except DatabricksError as e:
+        raise HTTPException(e.status, e.message)
+    items = [t.model_dump() for t in body.terms]
+    return _start(lambda: termos.run(ctx, items, body.scope, body.workspace.host, body.workspace.token))
+
+
+class Agente(BaseModel):
+    space_id: str
+    title: str = ""
+    nota: str = ""
+
+
+class TextosIn(BaseModel):
+    agentes: list[Agente]
+    regras: str = ""
+    assunto: str = ""
+    skill: str = ""
+
+
+@app.post("/api/caminhos/textos")
+def caminhos_textos(body: TextosIn):
+    """Rascunho das instruções do workspace, das recomendações e da Skill. Não grava nada no workspace."""
+    try:
+        return caminhos.gerar([a.model_dump() for a in body.agentes[:30]], body.regras[:12000],
+                              body.assunto[:200], body.skill[:60])
+    except DatabricksError as e:
+        raise HTTPException(e.status, e.message)
+
+
+class CaminhosIn(BaseModel):
+    pergunta: str
+    esperado_sql: str = ""
+    modos: list[str] = Field(default_factory=lambda: ["livre", "recomendado"])
+    repeticoes: int = 1
+    canal: str = "chat"  # chat = passo a passo (serviço da CLI); mcp = o caminho do Claude
+    textos: TextosIn
+    workspace: Workspace = Field(default_factory=Workspace)
+    scope: list[dict[str, str]] = Field(default_factory=list)
+    scope_spaces: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/caminhos")
+def caminhos_run(body: CaminhosIn, request: Request):
+    ctx = _ctx(request)
+    if len(body.pergunta.strip()) < 3:
+        raise HTTPException(400, "Escreva a pergunta.")
+    try:
+        target = Target(ctx, body.workspace.host, body.workspace.token)
+        t = body.textos
+        textos = caminhos.gerar([a.model_dump() for a in t.agentes[:30]], t.regras[:12000], t.assunto[:200], t.skill[:60])
+    except DatabricksError as e:
+        raise HTTPException(e.status, e.message)
+    nomes = {a.space_id: a.title for a in t.agentes}
+    jid_holder: dict[str, str] = {}
+
+    def partial(runs: list[dict[str, Any]]) -> None:
+        if jid_holder.get("id") in _jobs:
+            j = _jobs[jid_holder["id"]]
+            j["partial"] = runs
+            j["progress"] = f"{len([r for r in runs if r['status'] in ('ok', 'erro')])} de {len(runs)} rodada(s)"
+
+    res = _start(lambda: caminhos.run(ctx, target, body.pergunta.strip()[:2000], body.esperado_sql, body.modos,
+                                      body.repeticoes, textos, "mcp" if body.canal == "mcp" else "chat",
+                                      body.scope, set(body.scope_spaces), nomes, partial, _own_convs.add))
+    jid_holder["id"] = res["job_id"]
+    return res
+
+
+@app.get("/api/pages")
+def list_pages(request: Request, q: str = ""):
+    """Pages para marcar como esperadas na validação. A conta pode ter milhares, então a busca vai pela
+    própria Unity Ontology (ontology_search do MCP do Genie One): devolve as Pages que o Genie One acharia."""
+    q = q.strip()[:200]
+    if len(q) < 2:
+        return {"items": []}
+    ctx = _ctx(request)
+    try:
+        res = genie_one.GenieOne(ctx, genie_one.Target(ctx)).search(q, q, 12)
+    except DatabricksError as e:
+        return {"items": [], "error": f"{e.status} {e.message[:200]}"}
+    out, vistos = [], set()
+    for p in res.get("pages") or []:
+        t = p.get("display_name") or p.get("name") or ""
+        if t and t.lower() not in vistos:
+            vistos.add(t.lower())
+            out.append({"id": p.get("name") or "", "title": t, "domain": "", "description": (p.get("description") or "")[:160]})
+
+    # A busca não traz o Domain; a API de Pages traz (para distinguir duas Pages com o mesmo nome).
+    def detalhe(it):
+        if not it["id"].startswith("pages/"):
+            return
+        try:
+            d = ctx.api("GET", f"/api/2.0/knowledge/{it['id']}")
+        except DatabricksError:
+            return
+        dom = str(d.get("domain") or "")
+        it["domain"] = "" if termos._sem_dominio(dom) else dom
+        it["description"] = it["description"] or (d.get("description") or "")[:160]
+
+    with cf.ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(detalhe, out))
+    return {"items": out}
+
+
+class RelatorioIn(BaseModel):
+    scan: dict | None = None
+    consumo: dict | None = None
+    termos: dict | None = None
+    validacao: dict | None = None
+
+
+@app.post("/api/relatorio")
+def relatorio_gerar(body: RelatorioIn):
+    if not (body.scan or body.consumo or body.termos or body.validacao):
+        raise HTTPException(400, "Rode ao menos o scan para gerar o relatório.")
+    n = sum(len((x or {}).get(k) or []) for x, k in ((body.scan, "checks"), (body.consumo, "checks"),
+                                                      (body.termos, "results"), (body.validacao, "results")))
+    if n > 600:
+        raise HTTPException(400, "Resultados demais para um relatório.")
+    try:
+        return relatorio.gerar(body.scan, body.consumo, body.termos, body.validacao)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        raise HTTPException(400, "Os resultados enviados não estão no formato do app: rode as abas de novo.") from None
+
+
 @app.get("/api/spaces")
 def list_spaces(request: Request):
     try:
@@ -461,6 +685,155 @@ def list_spaces(request: Request):
     except DatabricksError as e:
         raise HTTPException(e.status, e.message)
     return [{"space_id": s["space_id"], "title": s.get("title", "")} for s in out.get("spaces", [])]
+
+
+# ------------------------------------------------------------------ projetos de avaliação
+
+class ProjetoIn(BaseModel):
+    name: str
+    mode: str
+    description: str = ""
+    config: dict[str, Any] = Field(default_factory=dict)
+    visibility: str = "private"
+
+
+class ProjetoPatch(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    config: dict[str, Any] | None = None
+    visibility: str | None = None
+
+
+_rodando: set[str] = set()
+
+
+class ExecutarIn(BaseModel):
+    workspace: Workspace = Field(default_factory=Workspace)
+
+
+def _proj(fn: Callable[[], Any]) -> Any:
+    try:
+        return fn()
+    except projetos.ProjetoError as e:
+        raise HTTPException(e.status, e.message)
+    except history.HistoryError as e:
+        raise HTTPException(e.status, e.message)
+
+
+def _ferramentas(ctx: Ctx, ws: Workspace, scope_spaces_ref: list[set[str]] | None = None) -> projetos.Ferramentas:
+    t = Target(ctx, ws.host, ws.token)
+
+    def listar() -> list[dict[str, Any]]:
+        out, token = [], None
+        for _ in range(20):
+            d = t.api("GET", "/api/2.0/genie/spaces", params={"page_size": 100, **({"page_token": token} if token else {})})
+            out += d.get("spaces") or []
+            token = d.get("next_page_token")
+            if not token:
+                break
+        return out
+
+    def detalhar(ids: list[str]) -> list[dict[str, Any]]:
+        def one(sid: str):
+            try:
+                sp = t.api("GET", f"/api/2.0/genie/spaces/{sid}", params={"include_serialized_space": "true"})
+                return {**{k: sp.get(k) for k in ("space_id", "title", "description", "create_time", "update_time")},
+                        "space_id": sid, "serialized": json.loads(sp.get("serialized_space") or "{}")}
+            except (DatabricksError, ValueError):
+                return None
+        with cf.ThreadPoolExecutor(max_workers=6) as pool:
+            return [r for r in pool.map(one, ids) if r]
+
+    def perguntar(p: dict[str, Any], scope_spaces: set[str]) -> dict[str, Any]:
+        item = Question(question=p["question"], expected_sql=p.get("expected_sql") or "",
+                        expected_assets=p.get("expected_assets") or [])
+        return _validate_one(ctx, item, [], scope_spaces, t)
+
+    return projetos.Ferramentas(
+        listar, detalhar, perguntar,
+        scan=lambda schemas, spaces: checks.run_scan(ctx, schemas, {}, spaces, _app_conversations()),
+        consumo=lambda: consumo.run(ctx, ws.host, ws.token, []),
+        raw_re=checks.RAW_RE)
+
+
+@app.get("/api/projetos")
+def projetos_list(request: Request):
+    ctx = _ctx(request)
+    return {"onde": projetos.onde(), "modos": projetos.MODOS, "items": _proj(lambda: projetos.listar(ctx))}
+
+
+@app.post("/api/projetos")
+def projetos_create(body: ProjetoIn, request: Request):
+    ctx = _ctx(request)
+    return _proj(lambda: projetos.criar(ctx, body.name, body.mode, body.description, body.config, body.visibility))
+
+
+@app.get("/api/projetos/{pid}")
+def projetos_get(pid: str, request: Request):
+    ctx = _ctx(request)
+    return _proj(lambda: projetos.obter(ctx, pid))
+
+
+@app.patch("/api/projetos/{pid}")
+def projetos_patch(pid: str, body: ProjetoPatch, request: Request):
+    ctx = _ctx(request)
+    return _proj(lambda: projetos.atualizar(ctx, pid, body.name, body.description, body.config, body.visibility))
+
+
+@app.delete("/api/projetos/{pid}")
+def projetos_delete(pid: str, request: Request):
+    ctx = _ctx(request)
+    _proj(lambda: projetos.excluir(ctx, pid))
+    return {"ok": True}
+
+
+@app.get("/api/projetos/{pid}/execucoes/{rid}")
+def projetos_run_get(pid: str, rid: str, request: Request):
+    ctx = _ctx(request)
+    return _proj(lambda: projetos.execucao(ctx, pid, rid))
+
+
+@app.post("/api/projetos/{pid}/executar")
+def projetos_run(pid: str, body: ExecutarIn, request: Request):
+    ctx = _ctx(request)
+    proj = _proj(lambda: projetos.obter(ctx, pid))
+    if not proj["mine"]:
+        # A execução pergunta com o login de quem executa e fica gravada no projeto: só o dono executa.
+        raise HTTPException(403, "Só quem criou o projeto executa a avaliação. Peça ao dono ou crie um projeto seu com o mesmo escopo.")
+    with _jobs_lock:
+        if pid in _rodando:
+            raise HTTPException(409, "Este projeto já está sendo executado. Espere terminar.")
+        _rodando.add(pid)
+    p = {"id": pid, "mode": proj["mode"], "config": proj["config"]}
+    host_cfg = proj["config"].get("workspace_host") or ""
+    ws = body.workspace if (body.workspace.host or not host_cfg) else Workspace(host=host_cfg, token=body.workspace.token)
+    try:
+        f = _ferramentas(ctx, ws)
+    except DatabricksError as e:
+        _rodando.discard(pid)
+        raise HTTPException(e.status, e.message)
+    jid_holder: dict[str, str] = {}
+
+    def prog(s: str) -> None:
+        if jid_holder.get("id") in _jobs:
+            _jobs[jid_holder["id"]]["progress"] = s
+
+    def run():
+        time.sleep(0.3)  # o id do trabalho já está no jid_holder quando o progresso começa
+        try:
+            res = projetos.executar(ctx, p, f, prog)
+        finally:
+            _rodando.discard(pid)
+        for q_ in res["result"].get("perguntas") or []:
+            if q_.get("conversation_id"):
+                _own_convs.add(q_["conversation_id"])
+        anterior = (proj.get("historico") or [None])[-1]
+        r = projetos.salvar_execucao(ctx, pid, res)
+        return {**r, "delta": projetos.comparar(res["summary"], anterior), "anterior": anterior}
+
+    res = _start(run)
+    jid_holder["id"] = res["job_id"]
+    return res
 
 
 # ------------------------------------------------------------------ scans anteriores
