@@ -35,7 +35,7 @@ resources:
   apps:
     ontology_workbench:
       name: ${var.app_name}
-      description: "Ontology Workbench: nota, diagnóstico e correção do ambiente para o Genie Ontology."
+      description: "Ontology Workbench: nota, diagnóstico e correção do ambiente para a Unity Ontology."
       source_code_path: ./app
       # O scan e as correções rodam com a identidade de quem abre o app (OBO).
       user_api_scopes:

@@ -18,7 +18,7 @@ mais recente dos mesmos schemas.
 
 ## 1. O problema (2 min)
 
-"O Genie Ontology funciona no primeiro dia. Mas, se o Genie One está lendo a bronze, se ninguém sabe
+"A Unity Ontology funciona no primeiro dia. Mas, se o Genie One está lendo a bronze, se ninguém sabe
 o que é `vl_aux_25` e se 'receita' tem três definições, a resposta sai errada e o usuário perde a
 confiança." Mostre as 6 camadas do guia na escada do topo da tela.
 
@@ -55,7 +55,7 @@ Aba **Validar no Genie** → **Carregar perguntas da demo** → **Genie One** �
 
 - Cada resposta mostra de onde veio: Genie Agent, tabelas e Pages, marcadas como do domínio, fora dele
   ou da camada bruta. Num workspace com outros domínios parecidos (vendas de outras áreas, outras
-  demos), o Genie One costuma responder com eles: é o Genie Ontology escolhendo a fonte, e é isso que
+  demos), o Genie One costuma responder com eles: é a Unity Ontology escolhendo a fonte, e é isso que
   as camadas 1 a 4 ajudam a direcionar.
 - Troque para **Genie Agent** para comparar: ali as tabelas já vêm escolhidas, então o teste mede só a
   configuração do agente. **Importar benchmarks** traz as três perguntas que o agente de demo tem como

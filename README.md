@@ -1,13 +1,14 @@
 # Ontology Workbench
 
-**Nota de 0 a 100, diagnóstico e correção do ambiente de dados para o Genie Ontology e o Genie One,
+**Nota de 0 a 100, diagnóstico e correção do ambiente de dados para a Unity Ontology e o Genie One,
 nas 6 camadas do guia da Databricks.** O app lê o Unity Catalog, as system tables e as APIs do Genie
 com a identidade de quem está logado, mostra quais tabelas, colunas e grants puxam a nota para baixo,
 gera o SQL da correção para a pessoa revisar e aplicar, e valida perguntas de negócio com gabarito
 contra o Genie One.
 
-O Genie Ontology funciona no primeiro dia, mas a qualidade da resposta depende do que está por baixo:
-descrições, tags, chaves, Metric Views, certificação e quem consegue ler a camada bruta. O guia
+A Unity Ontology (antes chamada Genie Ontology) funciona no primeiro dia, mas a qualidade da resposta
+depende do que está por baixo: descrições, tags, chaves, Metric Views, certificação e quem consegue ler
+a camada bruta. O guia
 [Operationalizing Genie Ontology in Your Data Stack](https://www.databricks.com/blog/operationalizing-genie-ontology-your-data-stack)
 organiza esse trabalho em 6 camadas progressivas. O Ontology Workbench mede cada uma num domínio de
 dados real e diz o que fazer primeiro.
@@ -22,8 +23,9 @@ Pouco mais de 3 minutos de demo: o scan, a nota por camada, o mapa do domínio, 
 reteste com o que mudou, a validação no Genie e a demo guiada. O vídeo está em
 [`docs/media/demo-ontology-workbench.mp4`](docs/media/demo-ontology-workbench.mp4).
 
-> Beta: funciona de ponta a ponta na demo e já foi testado num catálogo de 148 schemas, mas ainda não
-> foi validado por um cliente em produção. Veja [Ressalvas](#ressalvas).
+> **Versão beta (v0.1.0-beta).** Funciona de ponta a ponta na demo e já foi testado num catálogo de 148
+> schemas, mas ainda não foi validado por um cliente em produção. Sugestões, issues e pull requests são
+> bem-vindos. Veja [Ressalvas](#ressalvas).
 
 ## O que o app faz
 
@@ -179,7 +181,7 @@ camada 1 (metadados) tem 7, porque quase nada tem descrição ou tag.
 
 ![Visão geral com a nota por camada](docs/img/visao-geral.jpg)
 
-**Mapa do domínio.** Como o Genie Ontology enxerga o domínio: tabelas por camada, relacionamentos
+**Mapa do domínio.** Como a Unity Ontology enxerga o domínio: tabelas por camada, relacionamentos
 declarados (linha cheia) e prováveis sem FK (tracejado), Metric Views e o que cada Genie Agent lê. Na
 demo, o Genie Agent lê uma tabela da bronze, e o mapa mostra isso em vermelho.
 
@@ -290,7 +292,7 @@ O [Genie Workbench](https://github.com/anasanchezss9/databricks-genie-workbench/
 **um Genie Agent**: nota de 0 a 12 da configuração, benchmarks e otimização automática de descrições,
 instruções, joins e SQL de exemplo. O Ontology Workbench olha **o ambiente** de onde o Genie One tira
 contexto (Unity Catalog, lineage, grants, Metric Views, certificação) e corrige com SQL no catálogo. A
-validação dele pergunta ao Genie One porque é lá que o Genie Ontology escolhe a fonte; no Genie
+validação dele pergunta ao Genie One porque é lá que a Unity Ontology escolhe a fonte; no Genie
 Agent, as tabelas já vêm escolhidas.
 
 O [Genie Ontology Readiness](https://github.com/databricks-solutions/genie-ontology-readiness) (GOR)
@@ -342,7 +344,7 @@ Manufatura.
 - **Corrigir é SQL revisado, não automação.** O app propõe e a pessoa aplica, um comando por vez, com
   a própria identidade e numa lista fechada de comandos. Nada é aplicado sozinho.
 - **Validar no Genie One, não só no Genie Agent.** No Genie Agent as tabelas já vêm escolhidas; no
-  Genie One, o Genie Ontology escolhe a fonte, e é aí que um domínio mal curado aparece.
+  Genie One, a Unity Ontology escolhe a fonte, e é aí que um domínio mal curado aparece.
 - **Lakebase opcional.** Sem ele, o app funciona igual e só não guarda os scans. Com ele, o projeto
   escala a zero e só o service principal grava.
 - **Build do frontend no repositório.** O `app/static` vai pronto para o deploy não depender de Node
@@ -380,7 +382,7 @@ Manufatura.
 
 - É beta e não é produto: é um acelerador de Field Engineering, sem suporte oficial nem SLA. Teste
   fora de produção antes de aplicar correções num catálogo que outras pessoas usam.
-- Domains (Public Preview), Pages do Discover, o MCP gerenciado do Genie One e a tabela de traces do
+- As APIs de Domains e Pages do Ontology Manager, o MCP gerenciado do Genie One e a tabela de traces do
   Unity Gateway (Beta) ainda podem mudar; quando uma API muda, o check correspondente aparece como
   "sem acesso" até o app ser atualizado.
 - Os prints e o vídeo foram feitos em workspaces de demonstração da Databricks com a demo da Bela
